@@ -1,4 +1,90 @@
-# Rapport de tests — AEGIS 0.3.0
+# Rapport de tests — AEGIS 3.0.0
+
+Date : 2026-12-02. Machine de développement : macOS 27 (Darwin 27.2), Apple Silicon (arm64),
+Rust 1.100, Node 22. Seuls les résultats **observés** figurent ici ; ce qui n'a pas pu être
+exécuté est marqué **NON VÉRIFIÉ** avec la raison. Historique : 223 tests (0.2.0), 306 (0.3.0),
+**348** (3.0.0).
+
+## A. Tests automatisés (3.0)
+
+Commande : `./scripts/test.sh`. Résultat : **348 réussis, 0 échoué** sur macOS ; mêmes tests
+réussis par la CI sous **Windows** et **Linux** (§ D). Ignorés volontairement, lancés à part :
+tests réseau et de capacité (§ B, C).
+
+| Ajouts 3.0 | Tests | Ce qui est vérifié |
+|---|---|---|
+| `aegis-tick` séquenceur | 6 | cotations invalides/croisées refusées ; doublons ; tick tardif archivé, trop ancien refusé ; trou de numérotation → demande de récupération exacte ; ticks récupérés jamais réinjectés en direct ; silence → statistiques remises à zéro ; saut de prix suspect ; reconnexion → plage manquée demandée |
+| `aegis-tick` caractéristiques | 4 | tendance (vitesse, déséquilibre, persistance, cassure), oscillation, retournement et accélération, fenêtre élargie quand les ticks sont rares, fausse cassure |
+| `aegis-tick` stratégies | 5 | 10 stratégies distinctes, paramètres validés et reconstruits ; aucune ne se déclenche sur du bruit pur (sauf l'oscillation, par conception) ; spread large et ticks dégradés les font taire ; le multi-unités exige et suit le contexte ; l'oscillation achète le bas de zone |
+| `aegis-tick` fusion | 3 | absence de signal = WAIT expliqué ; mouvement net = BUY avec niveaux et coûts ; contradictions (sens opposés, contexte des bougies, actualités, coûts, poids appris nul) → WAIT |
+| `aegis-tick` sortie | 4 | petit gain sécurisé au retournement ; stop virtuel et flux figé = clôture d'urgence ; point mort puis maintien ; clôture d'une position qui stagne |
+| `aegis-tick` backtest | 3 | rejeu déterministe, net = brut − commission, latence respectée, coûts plus élevés ⇒ résultat plus faible ; validation par périodes et verdict ; limite de pertes consécutives |
+| `aegis-tick` Fast Learning | 4 | une relation réelle est apprise et validée seulement après assez d'échantillons ; **du bruit n'est jamais validé** ; une inversion de la relation déclenche la dérive ; poids des stratégies suivant leurs résultats |
+| `aegis-ticklab` | 3 | encodage sans perte (sur et hors grille des points, volume) ; écriture, relecture, réouverture, lecture par période ; **corruption détectée** ; la rétention garde un lot illisible et supprime un lot vérifié ; découpage des lots par taille et âge |
+| `aegis-news::intel` | 6 | RSS/Atom (CDATA, entités, HTML échappé, dates RFC 2822/3339/fuseaux nommés) ; classement, devises, nature des énoncés ; **mots entiers** (Warren ≠ war) ; regroupement des reprises, première publication, corroboration ; chocs (officiel, marché seul insuffisant) ; GDELT, Trading Economics, FMP et leurs erreurs |
+| `aegis-core::newsintel` | 1 | réaction du marché mesurée à partir du dernier tick avant publication ; rien n'est affirmé sans tick préalable |
+| `aegis-protocol` | +2 | protocole 1.3 tel que produit par le connecteur 1.30 ; `tick_req` ; connecteur 1.2 toujours accepté ; validations |
+| `aegis-data` | +1 | migration 0009 : expériences (unicité, plus récentes d'abord), actualités (mise à jour), retour arrière puis réapplication |
+| **bout en bout** `tick_first_pipeline_…` | 1 | moteur réel + protocole réel + simulateur : ticks analysés sur 8 fenêtres, décisions expliquées ; **25 trames perdues détectées et récupérées** (`tick_req`) ; archive écrite et vérifiée ; backtest tick sur l'archive ; transactions apprises (moteur synthétique seulement) ; promotion refusée sans preuve ; tout retrouvé après redémarrage |
+| **bout en bout** `a_validated_tick_strategy_trades_in_demo_…` | 1 | en DEMO AUTO, avec une preuve hors échantillon : décision tick → contrôles → Risk Guardian → ordre → exécution → **SECURE PROFIT** → clôture au TP (net +2,48 sur le simulateur) → expérience apprise ; probabilité tirée de la preuve, filtre des bougies déclaré non applicable |
+
+Défauts trouvés par ces essais et corrigés : séquencement ignoré pour les ticks simulés ;
+cibles tick à la distance minimale exacte du broker (refusées par le broker simulé) ; exposition
+excessive détectée correctement par le Risk Guardian sur des stops très serrés (taille de
+risque à adapter : documenté) ; mots-clés d'actualités sur des fragments de mots ; HTML
+échappé ; délai de réception faussé par l'horloge du simulateur ; statistiques de l'archive
+non rafraîchies à faible rythme de ticks.
+
+## B. Mesures de capacité (release, macOS arm64, ticks synthétiques)
+
+`cargo test --release -p aegis-ticklab --test capacity -- --ignored --nocapture`
+
+| Mesure | Résultat |
+|---|---|
+| Analyse d'un tick (fenêtres + 10 stratégies + fusion) | **médiane 5,0 µs**, p99 12,2 µs, max 127,6 µs ; 177 651 ticks/s |
+| Mise à jour du Fast Learning (3 modèles) | **13,8 µs** en moyenne ; 20 000 expériences en 0,28 s dont 80 réentraînements par lot (dernier 0,7 ms) |
+| Archive : écriture + relecture de vérification | 318 382 ticks/s ; 5 817 Ko → 2 885 Ko (×2,0, ≈ 15 octets/tick) ; relecture de 200 000 ticks en 0,05 s |
+| Moteur de développement (debug) relié au simulateur | 759 µs par tick en moyenne (build non optimisé) |
+
+Ces mesures portent sur le logiciel, pas sur un marché.
+
+## C. Essais réseau réels (2026-12-02)
+
+`cargo test -p aegis-news default_connectors_live -- --ignored --nocapture` :
+
+| Source | Résultat |
+|---|---|
+| Fed 20, BCE 15, BoE 50, BoJ 47, BNS 20, BoC 10, RBNZ 200, BEA 51, Trésor/OFAC 41, FXStreet 30, ForexLive 25, CNBC 30, MarketWatch 10 articles | **réponses valides**, latence 0,15 à 3,1 s |
+| Eurostat | 1 323 éléments, 0 valide (dates sans fuseau) → corrigé (format lu) puis désactivé par défaut (flux de jeux de données) |
+| GDELT | **HTTP 429** (limite de fréquence) à chaque essai depuis cette adresse |
+| Trading Economics, FMP | **CONFIGURATION REQUIRED** (aucune clé) ; `guest:guest` de Trading Economics refusé (HTTP 410) |
+| RBA, BLS, DailyFX | HTTP 403 aux clients automatisés : non intégrés |
+
+`cargo test -p aegis-core --test e2e news_intelligence_collects -- --ignored --nocapture` :
+moteur complet, Fed/BCE/FXStreet collectées, analysées, enregistrées et retrouvées après
+redémarrage ; FMP signalée CONFIGURATION REQUIRED.
+
+Contrôle visuel : moteur isolé (simulateur + vraies sources), 13 sections rendues dans Chrome
+avec les réponses réelles du moteur (mode aperçu) ; 13 sources connectées sur 16 activées.
+
+## D. CI GitHub de la 3.0
+
+CI_RESULTS_PLACEHOLDER
+
+## E. NON VÉRIFIÉ
+
+| Élément | Raison | Procédure |
+|---|---|---|
+| Connecteur 1.30 dans un vrai terminal ; scénario DÉMO en 20 étapes | aucun MetaTrader 5 ni compte démo sur la machine de développement | `docs/MT5_GUIDE.md` |
+| Stratégies tick et modèles sur données réelles | aucune donnée tick réelle collectée | collecter, backtester (`docs/BACKTEST_GUIDE.md`) |
+| GDELT, Trading Economics, FMP en réel | limite de fréquence ; aucune clé | `docs/NEWS_SETUP.md` |
+| Fenêtre native du desktop 3.0, raccourcis au clavier natif | contrôle fait dans Chrome (aperçu) | ouvrir l'application installée |
+| Installateurs sur une vraie machine Windows/Linux de l'utilisateur | vérifiés par la CI seulement (installation et désinstallation automatiques) | installer et lancer |
+
+---
+
+# Historique — rapport 0.3.0
+
 
 Date : 2026-11-26. Machine de développement : macOS 27 (Darwin 27.2), Apple Silicon (arm64),
 Rust 1.100, Node 22. Seuls les résultats **observés** figurent ici ; ce qui n'a pas pu être

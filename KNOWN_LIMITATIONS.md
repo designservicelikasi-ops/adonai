@@ -1,8 +1,61 @@
-# Limites connues (0.3)
+# Limites connues (3.0)
 
-Cette liste est volontairement complète. Rien ici n'est caché ailleurs.
+Cette liste est volontairement complète. Rien ici n'est caché ailleurs. Les limites propres à
+AEGIS 3.0 viennent d'abord ; celles de 0.3 qui restent valables suivent.
 
-## Non vérifié (à faire avant toute utilisation avec un broker)
+## AEGIS 3.0 — non vérifié (à faire avant toute utilisation avec un broker)
+
+1. **Connecteur MQL5 1.30 compilé, jamais exécuté.** La compilation MetaEditor (CI) réussit ;
+   la lecture `CopyTicks`, la numérotation et `CopyTicksRange` n'ont jamais tourné dans un
+   vrai terminal. Le protocole 1.3 est vérifié trame par trame et de bout en bout contre le
+   simulateur seulement.
+2. **Aucune transaction DÉMO réelle.** Le scénario DEMO (docs/MT5_GUIDE.md) n'a pas pu être
+   réalisé : aucun terminal MetaTrader 5 ni compte démo sur la machine de développement.
+3. **Aucune stratégie tick ni aucun modèle validé sur des données réelles.** Les dix stratégies
+   tick sont au stade *recherche* ; le Fast Learning n'a appris que de transactions simulées
+   (tests). Aucune performance n'est connue.
+4. **Clés Trading Economics et FMP non essayées** (aucune clé disponible) : les adaptateurs
+   sont testés sur des réponses au format documenté ; l'état CONFIGURATION REQUIRED est vérifié.
+5. **GDELT** a répondu HTTP 429 (limite de fréquence) depuis l'adresse de développement
+   pendant tous les essais : aucun article GDELT réel n'a été analysé.
+6. **Réactions du marché aux actualités** : mesure testée sur des ticks construits ; aucune
+   réaction réelle mesurée (il faut des ticks réels archivés autour d'événements).
+7. **Fenêtre native du desktop 3.0** non photographiée : les pages ont été rendues dans Chrome
+   (mode aperçu) avec les vraies réponses d'un moteur relié au simulateur et aux vraies
+   sources d'actualités. Raccourcis Alt+chiffre et palette non essayés au clavier natif.
+
+## AEGIS 3.0 — limites de conception
+
+8. **Backtest tick** : une position à la fois, volume fixe, exécutions partielles non
+   simulées, latence constante, pas de file d'attente du carnet ; le spread est celui de
+   chaque tick.
+9. **Modèles d'apprentissage** : régressions logistiques incrémentales sur 40 caractéristiques
+   fixes (+ sens et contexte) ; pas de réseau de séquences ni d'ONNX (aucun avantage mesuré à
+   ce stade). La recherche de situations comparables est exacte mais linéaire (≤ 50 000
+   expériences en mémoire, toutes les 5 s au plus par instrument).
+10. **Expériences réelles** : une clôture partielle est apprise une seule fois, à la clôture
+    complète ; le glissement par transaction n'est pas encore rattaché à l'expérience (0).
+11. **Contexte des bougies** : H4/D1 restent reconstruites à partir de H1 UTC (barres du broker
+    non alignées sur UTC) ; le contexte est recalculé chaque seconde, pas à chaque tick.
+12. **News Intelligence** : classement, tonalité et nature des énoncés par règles et lexiques
+    anglais (pas de modèle de langage) ; seuils du détecteur de choc fixés par jugement, non
+    calibrés sur l'historique ; Eurostat désactivé (flux de jeux de données, dates sans fuseau) ;
+    RBA, BLS, DailyFX refusent les clients automatisés ; Reuters, Bloomberg, Financial Times
+    sans flux autorisé : non intégrés.
+13. **Stop virtuel** : il dépend du moteur ; si le moteur s'arrête, c'est le stop d'urgence
+    placé chez le broker (2,5 × par défaut) qui protège. Le volume est calculé sur ce stop
+    d'urgence (prudent).
+14. **Archive des ticks** : en cas d'échec d'écriture, les ticks restent en mémoire (jusqu'à
+    2 millions) ; au-delà, ou si la file vers l'archive est saturée, les ticks perdus sont
+    comptés et affichés, pas récupérés automatiquement.
+15. **Délai de réception** des ticks mesuré seulement pour un vrai terminal ; il dépend de
+    l'horloge du PC (le connecteur convertit l'heure du serveur par quart d'heure).
+16. **Récupération après reconnexion** : la plage manquée est demandée au terminal (au plus
+    10 min par demande, configurable) ; au-delà, il faut une collecte manuelle (*Tick Data Lab*).
+
+## Limites héritées de 0.3 (toujours valables)
+
+### 0.3 — non vérifié (les points 1 et 2 s'appliquent désormais au connecteur 1.30, voir plus haut)
 
 1. **Connecteur MQL5 1.20 compilé, jamais exécuté.** Le job CI `mql5` (MetaEditor sur un
    runner Windows) l'a compilé avec son auto-test, 0 erreur, le 2026-11-26
@@ -25,7 +78,7 @@ Cette liste est volontairement complète. Rien ici n'est caché ailleurs.
 7. **Telegram et webhook** : jamais essayés contre le vrai service (pas de bot ni d'adresse
    de test) ; le refus faute de jeton et le format des messages sont testés.
 
-## Limites de conception
+### 0.3 — limites de conception
 
 8. **Liaison MT5 non chiffrée** (authentifiée, anti-rejeu) : boucle locale ou tunnel.
 9. **Un terminal, un compte à la fois.**
@@ -79,6 +132,10 @@ Cette liste est volontairement complète. Rien ici n'est caché ailleurs.
 
 ## Ce qu'AEGIS ne fait pas, par principe
 
+- Il ne prend jamais une décision de micro-scalping sans données tick valides ; WAIT est une décision.
+- Il ne transforme jamais une tonalité de texte ou une caractéristique de ticks en probabilité de gain sans validation hors échantillon.
+- Il n'utilise jamais un modèle ou une preuve obtenus sur des ticks simulés avec un vrai broker.
+- Il ne contourne jamais un paywall ni un refus d'accès d'une source d'actualités.
 - Il ne promet aucune rentabilité ; un objectif quotidien n'est pas une garantie.
 - Il n'augmente jamais la taille après une perte, ne force jamais une transaction pour
   atteindre l'objectif, n'abaisse jamais un seuil de probabilité de l'utilisateur.

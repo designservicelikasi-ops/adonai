@@ -717,13 +717,30 @@ impl Engine {
         let alignment = ctx.mtf_bias.map(|(b, s)| if b == side { s } else { -s }).unwrap_or(0.0);
         let input = aegis_tick::learn::model_input(&features, side, alignment);
         let learned_probability = self.registry_mut().probability(&input);
+        // Comparable past situations of this strategy (experience memory), shown with the decision.
+        let k = self.cfg.tick.learn.neighbours;
+        let nb = self.registry_mut().memory.similar(&input, Some(&strategy_id), k);
+        let similar = if nb.found > 0 {
+            format!("situations comparables ({} plus proches, {strategy_id}): réussite {:.0} %, net moyen {:+.3}", nb.found, nb.win_rate * 100.0, nb.mean_net)
+        } else {
+            format!("situations comparables: aucune expérience de {strategy_id} en mémoire")
+        };
+        let mut d = d;
+        d.reasons.push(similar.clone());
+        if let Some(st) = self.tick.symbols.get_mut(symbol) {
+            if let Some(x) = st.last_decision.as_mut() {
+                x.reasons.push(similar.clone());
+            }
+            if let Some(x) = st.decisions.back_mut() {
+                x.reasons.push(similar);
+            }
+        }
         let news_state = if ctx.news_blocked { "suspended" } else if ctx.news_caution { "caution" } else { "allowed" }.to_string();
         let regime = self.market.snapshot(symbol, now).map(|m| m.regime(Timeframe::M1)).unwrap_or(Regime::Unknown);
         self.tick.totals.proposals += 1;
         // The broker refuses SL/TP closer than its minimum distance, measured when the order
         // arrives: keep a margin of the spread plus 2 points for the price moving meanwhile.
         let min_pts = spec.stops_level_points + f.spread_points + 2.0;
-        let mut d = d;
         if spec.stops_level_points > 0.0 && (d.tp_points < min_pts || d.sl_points < min_pts) {
             d.reasons.push(format!(
                 "distances portées au minimum du broker + marge ({min_pts:.1} pts): cible {:.1} → {:.1}, stop {:.1} → {:.1}",

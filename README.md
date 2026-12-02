@@ -1,21 +1,23 @@
 # AEGIS — Adaptive Engine for Intelligent Strategies
 
-Plateforme de trading automatisé et de gestion du risque pour MetaTrader 5, orientée
-**micro-gains à espérance nette positive** : beaucoup de petites transactions, chacune validée
+Plateforme de trading automatisé et de gestion du risque pour MetaTrader 5, **tick-first**
+depuis la version 3.0 (chaque tick est analysé, aucune décision n'attend la clôture d'une
+bougie), orientée **micro-gains à espérance nette positive** : beaucoup de petites transactions, chacune validée
 indépendamment par sa probabilité calibrée d'atteindre la cible avant le stop, ses coûts réels
 et les limites de risque — ou pas de transaction du tout.
 
-> AEGIS ne promet aucune rentabilité. Aucune stratégie ni aucun modèle livré n'a encore été
-> validé sur des données de marché réelles. Le trading réel (LIVE AUTO) est désactivé par
+> AEGIS ne promet aucune rentabilité. Aucune stratégie (bougies ou tick) ni aucun modèle livré
+> n'a encore été validé sur des données de marché réelles, et le connecteur 1.30 n'a pas encore
+> tourné dans un vrai terminal. Le trading réel (LIVE AUTO) est désactivé par
 > défaut. État détaillé : [`PROJECT_STATUS.md`](PROJECT_STATUS.md).
 
 ## Composants
 
 | Composant | Quoi | Où |
 |---|---|---|
-| **AEGIS ENGINE** | serveur Rust autonome (`aegisd`) : marché (régimes détaillés, multi-unités, structure, scanner d'opportunités), 9 stratégies, Probability Engine, cerveau micro-profits, Risk Guardian (risque de portefeuille, stops chez le broker vérifiés), Autonomy Commander, Recovery & Hedge, Fast Learning, multi-actifs et corrélations, exécution, journal, actualités, Shadow, alertes (webhook, Telegram), API TLS, service Windows/systemd | `crates/` |
-| **AEGIS CONNECTOR** | Expert Advisor MQL5 1.20 (protocole 1.2) : données, mode de marge, exécution authentifiée, latence broker | `mt5/` |
-| **AEGIS DESKTOP** | application Tauri 2 (React/TypeScript), thème blanc et or, 25 pages en 5 groupes, palette Ctrl/Cmd+K ; locale ou vers un VPS | `desktop/` |
+| **AEGIS ENGINE** | serveur Rust autonome (`aegisd` 3.0) : **pipeline tick-first** (séquencement, 8 fenêtres de 100 ms à 10 s, 10 stratégies tick, fusion avec le contexte M1-H1, les actualités et les coûts, Exit Intelligence), **Fast Learning** incrémental (champion/challengers, dérive), **Tick Data Lab** (archive compressée vérifiée), **News Intelligence** (14 sources réelles, chocs, réactions du marché), backtest tick ; et tout 0.3 : stratégies bougies, Probability Engine, Risk Guardian, Autonomy Commander, exécution idempotente, journal, alertes, API TLS, service Windows/systemd | `crates/` |
+| **AEGIS CONNECTOR** | Expert Advisor MQL5 1.30 (protocole 1.3) : tous les ticks par `CopyTicks`, numérotés, récupération par `CopyTicksRange`, exécution authentifiée | `mt5/` |
+| **AEGIS DESKTOP** | application Tauri 2 (React/TypeScript), blanc et or, **13 sections**, recherche globale, raccourcis ; locale ou vers un VPS | `desktop/` |
 
 ## Démarrage rapide (sans MetaTrader : simulateur de test)
 
@@ -24,7 +26,7 @@ et les limites de risque — ou pas de transaction du tout.
 ./scripts/run.sh            # ouvre AEGIS Desktop
 ```
 
-Page *Connexion* → « Démarrer le moteur local … avec le simulateur de test ». L'application
+Section *Settings* → *Connexion au moteur* → « Démarrer le moteur local … avec le simulateur de test ». L'application
 s'ouvre ensuite sur le *Command Center*. Tout ce que
 produit le simulateur est fictif et signalé comme tel.
 
@@ -36,6 +38,7 @@ le desktop.
 | Pour… | Lire |
 |---|---|
 | Utiliser l'application | [`docs/USER_MANUAL.md`](docs/USER_MANUAL.md), [`docs/TRADING_MODES.md`](docs/TRADING_MODES.md) |
+| AEGIS 3.0 | [`docs/INSTALLATION_GUIDE.md`](docs/INSTALLATION_GUIDE.md), [`docs/MT5_GUIDE.md`](docs/MT5_GUIDE.md), [`docs/NEWS_SETUP.md`](docs/NEWS_SETUP.md), [`docs/LEARNING_GUIDE.md`](docs/LEARNING_GUIDE.md), [`docs/BACKTEST_GUIDE.md`](docs/BACKTEST_GUIDE.md) |
 | Installer | [`docs/INSTALLATION_WINDOWS.md`](docs/INSTALLATION_WINDOWS.md), [`docs/INSTALLATION_LINUX.md`](docs/INSTALLATION_LINUX.md), [`docs/VPS_DEPLOYMENT.md`](docs/VPS_DEPLOYMENT.md), [`docs/MT5_CONNECTOR.md`](docs/MT5_CONNECTOR.md) |
 | Configurer | [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md), [`docs/RISK.md`](docs/RISK.md), `config/aegis.example.toml` |
 | Comprendre | [`ARCHITECTURE.md`](ARCHITECTURE.md), [`DECISIONS.md`](DECISIONS.md), [`docs/MODEL_VALIDATION.md`](docs/MODEL_VALIDATION.md), [`docs/BACKTESTING.md`](docs/BACKTESTING.md), [`docs/AUTONOMY.md`](docs/AUTONOMY.md), [`docs/MARKET_INTELLIGENCE.md`](docs/MARKET_INTELLIGENCE.md), [`docs/RECOVERY_HEDGE.md`](docs/RECOVERY_HEDGE.md), [`docs/FAST_LEARNING.md`](docs/FAST_LEARNING.md), [`docs/MULTI_ASSET.md`](docs/MULTI_ASSET.md) |

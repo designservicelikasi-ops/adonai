@@ -106,6 +106,8 @@ pub struct TickSequencer {
     recent_spreads: VecDeque<f64>,
     recent_delays: VecDeque<i64>,
     pending_recovery: Vec<RecoveryRequest>,
+    /// Set by `reset_sequence` (new connection): the first tick after it asks for the gap.
+    reconnect_from: Option<TimestampMs>,
     pub stats: SequencerStats,
 }
 
@@ -134,6 +136,7 @@ impl TickSequencer {
             recent_spreads: VecDeque::new(),
             recent_delays: VecDeque::new(),
             pending_recovery: Vec::new(),
+            reconnect_from: None,
             stats: SequencerStats::default(),
         }
     }
@@ -153,9 +156,11 @@ impl TickSequencer {
         std::mem::take(&mut self.pending_recovery)
     }
 
-    /// Forget the sequence numbering (new connection: the connector restarts at 1).
+    /// Forget the sequence numbering (new connection: the connector restarts at 1). The
+    /// ticks missed while disconnected are requested when the first new tick arrives.
     pub fn reset_sequence(&mut self) {
         self.last_seq = 0;
+        self.reconnect_from = self.last.map(|t| t.ts_ms);
     }
 
     fn remember(&mut self, t: &RichTick) {
@@ -199,6 +204,15 @@ impl TickSequencer {
         }
         if t.source == TickSource::Recovered {
             self.stats.recovered += 1;
+        }
+        if streamed {
+            if let Some(from) = self.reconnect_from.take() {
+                if t.ts_ms - from > 1_000 {
+                    let to = t.ts_ms.min(from + self.cfg.max_recovery_ms);
+                    self.pending_recovery.push(RecoveryRequest { from_ms: from, to_ms: to });
+                    self.stats.recovery_requests += 1;
+                }
+            }
         }
         let Some(prev) = self.last else {
             self.remember(&t);
@@ -325,6 +339,20 @@ mod tests {
         let rec = RichTick { source: TickSource::Recovered, ..tk(1_500, 1.10015, 0) };
         assert!(matches!(s.push(rec), SeqOutcome::Late(_)));
         assert_eq!(s.stats.recovered, 1);
+    }
+
+    #[test]
+    fn reconnection_requests_the_ticks_missed_while_disconnected() {
+        let mut s = TickSequencer::new(SequencerConfig::default(), 0.00001);
+        s.push(tk(100_000, 1.1, 1));
+        s.push(tk(100_100, 1.1001, 2));
+        s.reset_sequence();
+        // the connector restarts at 1, 20 s later: not a hole, but the 20 s are requested
+        assert!(matches!(s.push(tk(120_100, 1.1002, 1)), SeqOutcome::Accepted(_)));
+        assert_eq!(s.stats.missing_by_seq, 0);
+        assert_eq!(s.take_recovery_requests(), vec![RecoveryRequest { from_ms: 100_100, to_ms: 120_100 }]);
+        s.push(tk(120_200, 1.1003, 2));
+        assert!(s.take_recovery_requests().is_empty());
     }
 
     #[test]

@@ -1,4 +1,4 @@
-# Architecture d'AEGIS (0.3)
+# Architecture d'AEGIS (3.0)
 
 ## Trois composants
 
@@ -18,6 +18,35 @@
 - Le desktop n'est qu'un client : le fermer n'arrête ni le moteur ni les positions.
 - La liaison MT5 reste locale (même VPS) ou dans un tunnel ; seule l'API est exposée, chiffrée
   et épinglée.
+
+## AEGIS 3.0 — le chemin d'un tick (tick-first)
+
+```
+MT5 (CopyTicks, numérotés) → bridge → séquenceur (validation, doublons, ordre, trous → tick_req)
+   ├─ accepté → fenêtres 100 ms…10 s → caractéristiques → Exit Intelligence (positions tick)
+   │                                                      → 10 stratégies → fusion (contexte M1-H1,
+   │                                                        actualités, coûts) → BUY / SELL / WAIT
+   │            BUY/SELL → pipeline commun (autonomie, stade, qualité, actualités, probabilité
+   │                       validée, Risk Guardian, décision persistée, ordre idempotent)
+   ├─ accepté / tardif / récupéré → Tick Data Lab (fil dédié : lots compressés vérifiés)
+   └─ accepté → bougies M1…H1 (contexte, stratégies bougies inchangées)
+clôture d'une position tick → expérience → Fast Learning (champion / challengers, dérive)
+News Intelligence (tâches bloquantes, une par source) → regroupement → chocs → filtre de risque
+                                                  → réactions mesurées sur l'archive des ticks
+```
+
+| Crate (3.0) | Rôle |
+|---|---|
+| `aegis-tick` | pur, sans E/S : `RichTick`, séquenceur, caractéristiques multi-fenêtres, 10 stratégies tick, fusion, Exit Intelligence, backtest tick, Fast Learning (`learn.rs`) |
+| `aegis-ticklab` | archive des ticks : encodage sans perte, lots gzip, SHA-256, relecture avant oubli, vérification, lecture par période, rétention |
+| `aegis-news::intel` | connecteurs (RSS/Atom, GDELT, Trading Economics, FMP), analyse, regroupement, chocs |
+| `aegis-core::tickflow` | intégration au moteur : état par instrument, décisions, sorties, apprentissage, archive, backtest tick, vues |
+| `aegis-core::newsintel` | planification des sources, persistance, chocs → recommandation « suspendu », réactions du marché |
+
+Concurrence 3.0 : l'analyse d'un tick (≈ 5 µs en release) et une mise à jour d'apprentissage
+(≈ 14 µs) restent sur la boucle d'événements ; l'écriture de l'archive (fil `aegis-ticklab`),
+les sources d'actualités, les backtests tick et l'étude des réactions s'exécutent hors de la
+boucle. Tables ajoutées : `experiences`, `news_items` (migration 0009).
 
 ## Modules (un crate chacun, dans `crates/`)
 

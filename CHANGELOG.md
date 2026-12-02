@@ -1,5 +1,86 @@
 # Historique des versions
 
+## 3.0.0 — 2026-12-02 (directive « AEGIS 3.0 »)
+
+Point de restauration avant ces travaux : étiquette `restore-before-aegis-3.0` (commit `1fcd197`).
+
+### Cœur tick-first (`crates/aegis-tick`, nouveau)
+
+- **Séquenceur** par instrument : validation (prix, cotation croisée, volume), doublons,
+  ticks hors ordre (archivés s'ils sont dans la tolérance, refusés sinon), trous de numérotation
+  → demande de récupération, silences (statistiques repartant de zéro), sauts de prix et spreads
+  anormaux marqués « suspects » (jamais déclencheurs), délai de réception, reprise après
+  reconnexion.
+- **Caractéristiques** sur 8 fenêtres glissantes (100 ms → 10 s), adaptatives : vitesse,
+  accélération, momentum normalisé, fréquence, pression directionnelle, micro-volatilité,
+  oscillation, persistance, amplitude, position dans la zone, spread, cassures, fausses
+  cassures, retournements, temps entre ticks ; rafales, écart du spread, activité.
+- **10 stratégies tick** (Tick Momentum, Tick Acceleration, Micro Reversal, Micro Breakout,
+  Oscillation Capture, Spread-Aware, Volatility Adaptive, Directional Imbalance,
+  Multi-Timeframe, News-Aware), chacune avec raison, preuves et condition d'invalidation.
+- **Fusion** : votes pondérés par les poids appris, contradictions (sens opposés, contexte des
+  bougies, actualités, spread, données dégradées, cible insuffisante face aux coûts) → WAIT
+  expliqué ; confiance = concordance, jamais présentée comme une probabilité.
+- **Exit Intelligence** : HOLD, SECURE PROFIT (stop au point mort + coûts), CLOSE (retournement,
+  gain rendu, spread, durée), CLOSE PARTIAL, ADJUST TP, EMERGENCY CLOSE (stop virtuel, flux figé,
+  spread extrême) ; mode « stop virtuel » avec stop d'urgence toujours placé chez le broker.
+- **Backtest tick** : rejeu des ticks dans l'ordre par le code réel, bid/ask, spread variable,
+  commission, glissement, latence, limites de risque ; dans/hors échantillon, walk-forward,
+  coûts aggravés, verdict.
+- **Fast Learning** : mémoire d'expériences, situations comparables, trois modèles incrémentaux
+  évalués hors échantillon en continu, réentraînement par lot, champion/challengers avec
+  promotion sur deux moitiés, dérive (Page-Hinkley), retour arrière, poids de vote appris ;
+  origines broker et synthétique séparées.
+
+### Moteur
+
+- Le pipeline tick tourne à chaque tick ; une décision BUY/SELL passe par **le même pipeline**
+  que les décisions bougies (autonomie, stade, qualité, actualités, probabilité validée, Risk
+  Guardian, persistance avant envoi, ordre idempotent) ; la Position Intelligence bougies laisse
+  les positions tick à l'Exit Intelligence.
+- Marge sur la distance minimale du broker pour les cibles tick (défaut trouvé par le test de
+  bout en bout : le broker refusait des stops à la limite).
+- **Protocole 1.3** : ticks numérotés enrichis (`last`, `vol`, `flags`, `tseq`, `rec`),
+  `tick_req` (récupération) ; compatible avec les connecteurs 1.0–1.2.
+- **Tick Data Lab** (`crates/aegis-ticklab`, nouveau) : lots compressés (gzip, delta + varint,
+  sans perte), relus et comparés avant oubli, empreintes SHA-256, vérification, lecture par
+  période, statistiques, rétention qui ne supprime qu'une archive vérifiée ; écriture dans un fil
+  dédié.
+- **News Intelligence** (`aegis-news::intel`, `aegis-core::newsintel`) : 14 flux vérifiés
+  (banques centrales, BEA, Trésor/OFAC, FXStreet, ForexLive, CNBC, MarketWatch), GDELT,
+  Trading Economics et FMP (clés), validation, regroupement, classement, devises, importance,
+  tonalité et nature des énoncés, limitation de fréquence et recul, données périmées, détecteur
+  de choc (suspend les entrées), réaction du marché mesurée sur les ticks archivés.
+- Migration 0009 (`experiences`, `news_items`) avec retour arrière.
+- Commandes : `set_tick_strategy`, `run_tick_backtest`, `tick_model_rollback`, `tick_lab`,
+  `collect_tick_history`, `news_refresh` ; vues `tick` et `news_intel` ; résumé `tick_brief`,
+  `news_brief`.
+
+### Connecteur MQL5 1.30
+
+- `CopyTicks` depuis le dernier tick envoyé (sur `OnTick` et sur le minuteur) : plus aucun tick
+  perdu entre deux lectures ; ticks numérotés ; `tick_req` → `CopyTicksRange`.
+
+### AEGIS Desktop 3.0
+
+- Navigation en **13 sections** : Command Center, Live Market, AI Intelligence, Fast Learning,
+  Strategy Lab, News Intelligence, Execution Center, Risk Control, Tick Data Lab, Trade History,
+  Backtesting, System Monitor, Settings ; les 25 pages de 0.3 sont conservées en onglets.
+- Barre supérieure : moteur, MT5, mode, autonomie, instrument, chocs, recherche globale,
+  notifications, paramètres ; arrêt d'urgence séparé.
+- Nouvelles vues : flux de ticks et microstructure par fenêtre, décision expliquée
+  (raisons, contradictions, coûts, cible nette, pipeline, situations comparables), Exit
+  Intelligence, Fast Learning, Strategy Lab, News Intelligence, Tick Data Lab, backtest tick.
+- Tableaux triables et filtrables, raccourcis Alt+1…0 et « ? », palette sur toutes les vues.
+
+### Corrections trouvées pendant les essais
+
+- Mots-clés des actualités sur limite de mot (« Warren » n'est plus classé WAR_CONFLICT).
+- Entités HTML échappées dans les flux, « unexpectedly » n'est plus une prévision.
+- Délai de réception mesuré seulement pour un vrai terminal.
+- Statistiques de l'archive rafraîchies toutes les 2 s quel que soit le rythme des ticks.
+
+
 ## 0.3.0 — 2026-11-26 (directive « Master Upgrade »)
 
 ### Phase 9 — Validation et livraison
