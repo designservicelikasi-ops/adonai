@@ -181,6 +181,8 @@ pub struct EngineConfig {
     pub tick: crate::tickflow::TickSection,
     /// Tick Data Lab (compressed tick archive).
     pub ticklab: aegis_ticklab::LabConfig,
+    /// AEGIS 3.0 News Intelligence (external sources, clusters, shocks, market reactions).
+    pub news_intel: crate::newsintel::NewsIntelSection,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -217,6 +219,7 @@ impl EngineConfig {
         self.models.validate().map_err(ConfigLoadError::Invalid)?;
         self.tick.validate().map_err(ConfigLoadError::Invalid)?;
         self.ticklab.validate().map_err(ConfigLoadError::Invalid)?;
+        self.news_intel.validate().map_err(ConfigLoadError::Invalid)?;
         if self.autonomy.default_profile.needs_grant() {
             return bad("autonomy.default_profile must be observer or research_autonomy (trading profiles need an explicit grant)".into());
         }

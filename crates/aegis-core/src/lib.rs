@@ -21,6 +21,7 @@ pub mod portfolio;
 pub mod recovery;
 pub mod scanner;
 pub mod tickflow;
+pub mod newsintel;
 pub mod view;
 
 pub use command::{Command, Reply, LIVE_CONFIRMATION_PHRASE};

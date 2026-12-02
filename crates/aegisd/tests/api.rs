@@ -27,6 +27,7 @@ async fn api_requires_the_token_and_drives_the_engine() {
     cfg.engine.data_dir = dir.clone();
     cfg.bridge.listen = "127.0.0.1:0".into();
     cfg.bridge.shared_key_env = "AEGIS_API_TEST_KEY_NOT_SET".into();
+    cfg.news_intel.enabled = false;
     let engine = Arc::new(start(cfg).await.unwrap());
 
     // A short token is refused outright.

@@ -5,6 +5,8 @@
 //! publish stays `None`. The module never trades; it only recommends, for each
 //! instrument, `allowed`, `caution` or `suspended`, with the events behind it.
 
+pub mod intel;
+
 use aegis_types::TimestampMs;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

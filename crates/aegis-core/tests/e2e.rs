@@ -32,6 +32,7 @@ fn config(dir: &PathBuf) -> EngineConfig {
     // the probability thresholds are lowered to the minimum the configuration allows.
     // No network in tests: the news module is exercised by its own tests and `news_*` below.
     cfg.news.enabled = false;
+    cfg.news_intel.enabled = false;
     cfg.risk.buy_min_probability = 0.5;
     cfg.risk.sell_min_probability = 0.5;
     cfg
@@ -1330,5 +1331,36 @@ async fn a_validated_tick_strategy_trades_in_demo_without_waiting_for_a_candle_a
     assert!(v.logs.iter().any(|l| l.source == "learning" && l.text.contains("apprise")));
     assert!(v.tick.learning.iter().find(|r| r.data_origin == "broker").is_none_or(|r| r.total_seen == 0));
     sim.stop().await;
+    h.shutdown().await;
+}
+
+/// Network test (`--ignored`): the engine collects real official and media news,
+/// analyses them, stores them and reports sources that need a key.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore]
+async fn news_intelligence_collects_real_sources() {
+    let dir = temp_dir("news-live");
+    let mut cfg = config(&dir);
+    cfg.news_intel.enabled = true;
+    cfg.news_intel.connectors.retain(|c| ["fed", "ecb", "fxstreet", "fmp"].contains(&c.id.as_str()));
+    let h = start(cfg.clone()).await.unwrap();
+    let v = wait_for(&h, "news collected", |v| v.news_intel.connectors.iter().filter(|c| c.state != "pending").count() == 4).await;
+    for c in &v.news_intel.connectors {
+        eprintln!("{:<10} {:<24} items {:>3} new {:>3} rejected {:>2} {:?} {:?}", c.id, c.state, c.items_last, c.new_last, c.rejected_last, c.latency_ms, c.last_error);
+    }
+    let fed = v.news_intel.connectors.iter().find(|c| c.id == "fed").unwrap();
+    assert_eq!(fed.state, "ok");
+    let fmp = v.news_intel.connectors.iter().find(|c| c.id == "fmp").unwrap();
+    if std::env::var("AEGIS_FMP_KEY").is_err() {
+        assert_eq!(fmp.state, "configuration_required", "no key: reported, never simulated");
+    }
+    assert!(!v.news_intel.items.is_empty());
+    let i = &v.news_intel.items[0];
+    assert!(!i.url.is_empty() && i.published_ms > 0 && i.collected_ms >= i.published_ms - 600_000 && !i.source_name.is_empty());
+    assert!(v.news_intel.items.iter().any(|i| i.currencies.contains(&"USD".to_string())));
+    h.shutdown().await;
+    // stored: found again after a restart
+    let h = start(cfg).await.unwrap();
+    assert!(!h.snapshot().news_intel.items.is_empty());
     h.shutdown().await;
 }

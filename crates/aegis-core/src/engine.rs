@@ -157,6 +157,7 @@ pub(crate) struct Engine {
     pub view_tx: watch::Sender<Arc<EngineView>>,
     /// AEGIS 3.0 tick-first pipeline state.
     pub tick: crate::tickflow::TickFlow,
+    pub news_intel: crate::newsintel::NewsIntel,
 }
 
 /// Handle owned by the host application (desktop app, daemon, tests).
@@ -393,6 +394,7 @@ pub async fn start(cfg: EngineConfig) -> anyhow::Result<EngineHandle> {
         store,
         cfg,
         tick: Default::default(),
+        news_intel: Default::default(),
     };
     for d in engine.store.deals_since(now - 30 * 86_400_000, 200).await?.into_iter().rev() {
         engine.deals.push_back(d);
@@ -403,6 +405,7 @@ pub async fn start(cfg: EngineConfig) -> anyhow::Result<EngineHandle> {
     engine.load_brain().await;
     engine.load_tickflow().await;
     engine.load_tick_evidence().await;
+    engine.load_news_intel().await;
     // First automatic backup one period after the last one (not at every restart).
     engine.last_auto_backup_ms = engine.store.kv_get::<TimestampMs>("last_auto_backup_ms").await?.unwrap_or(now);
     if engine.cfg.shadow.enabled {
@@ -509,6 +512,7 @@ fn empty_view(cfg: &EngineConfig, now: TimestampMs) -> EngineView {
         audit: Vec::new(),
         data: DataStats { db_path: cfg.db_path().display().to_string(), db_ok: true, audit_entries_verified: None, audit_error: None, last_backup: None, candles: Vec::new() },
         tick: Default::default(),
+        news_intel: Default::default(),
     }
 }
 
@@ -1051,6 +1055,7 @@ impl Engine {
         self.brain_tick(now).await;
         self.run_ops(now).await;
         self.tick_timer(now).await;
+        self.news_intel_tick(now);
         // The probe runs in the background so a stuck database never stalls the engine.
         if now - self.last_db_ping_ms >= 3_000 && !self.ping_in_flight {
             self.last_db_ping_ms = now;
@@ -1334,6 +1339,7 @@ impl Engine {
                 candles: self.cache.candles.clone(),
             },
             tick: self.tick_view(),
+            news_intel: self.news_intel_view(now),
         };
         let _ = self.view_tx.send(Arc::new(view));
     }

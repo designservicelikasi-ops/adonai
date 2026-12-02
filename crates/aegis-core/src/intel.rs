@@ -331,7 +331,13 @@ impl Engine {
 
     pub(crate) fn news_assessment(&self, symbol: &str, now: TimestampMs) -> aegis_news::NewsAssessment {
         let currencies = self.specs.get(symbol).map(aegis_risk::currencies_of).unwrap_or_default();
-        aegis_news::assess(&self.news_events, &currencies, now, &self.cfg.news, self.news_feed_ok(now))
+        let mut a = aegis_news::assess(&self.news_events, &currencies, now, &self.cfg.news, self.news_feed_ok(now));
+        // AEGIS 3.0: a detected news shock suspends new entries on the instrument.
+        if let Some(s) = self.news_shock(symbol, now) {
+            a.recommendation = aegis_news::Recommendation::Suspended;
+            a.reasons.insert(0, format!("choc d'actualité jusqu'à {}: {}", format_ts(s.until_ms), s.reasons.join(" ; ")));
+        }
+        a
     }
 
     pub(crate) fn news_view(&self, now: TimestampMs) -> crate::view::NewsView {

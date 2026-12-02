@@ -132,6 +132,8 @@ pub enum Command {
     TickLab { action: String },
     /// Ask the terminal for the last `hours` of ticks (CopyTicksRange), archived on arrival.
     CollectTickHistory { symbol: String, hours: i64 },
+    /// News Intelligence: query the sources now (each within its own rate limit).
+    NewsRefresh,
     Shutdown,
 }
 
@@ -143,6 +145,8 @@ pub(crate) enum Internal {
     ProbabilityDone { reply: oneshot::Sender<Reply>, outcome: Result<Box<aegis_probability::ProbabilityModel>, String> },
     BrainRetrained { reply: Option<oneshot::Sender<Reply>>, results: Vec<crate::brain::RetrainOutcome> },
     SweepDone { reply: oneshot::Sender<Reply>, outcome: Result<Box<aegis_backtest::sweep::SweepReport>, String> },
+    NewsIntelFetched { id: String, result: Result<aegis_news::intel::FetchOutcome, aegis_news::intel::FetchError> },
+    NewsReactions { reactions: Vec<crate::newsintel::Reaction>, studied: Vec<String> },
     #[allow(clippy::type_complexity)]
     TickBacktestDone {
         reply: oneshot::Sender<Reply>,
@@ -218,6 +222,7 @@ impl Engine {
             Command::TickModelRollback { data_origin } => self.cmd_tick_rollback(&data_origin).await,
             Command::TickLab { action } => self.cmd_ticklab(&action),
             Command::CollectTickHistory { symbol, hours } => self.cmd_collect_ticks(&symbol, hours),
+            Command::NewsRefresh => self.cmd_news_refresh(),
             Command::Kill { reason } => {
                 let reason = if reason.trim().is_empty() { "arrêt manuel".to_string() } else { reason };
                 self.engage_kill(&reason, "user").await;
@@ -585,6 +590,8 @@ impl Engine {
                 }
             }
             Internal::NewsFetched(results) => self.on_news(results).await,
+            Internal::NewsIntelFetched { id, result } => self.on_news_intel_fetched(id, result).await,
+            Internal::NewsReactions { reactions, studied } => self.on_news_reactions(reactions, studied).await,
             Internal::TickBacktestDone { reply, req, outcome } => {
                 let r = self.on_tick_backtest_done(req, outcome).await;
                 let _ = reply.send(r);

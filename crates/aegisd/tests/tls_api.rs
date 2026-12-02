@@ -16,6 +16,7 @@ async fn pinned_tls_api_end_to_end() {
     cfg.bridge.listen = "127.0.0.1:0".into();
     cfg.bridge.shared_key_env = "AEGIS_TLS_TEST_KEY_NOT_SET".into();
     cfg.news.enabled = false;
+    cfg.news_intel.enabled = false;
     let engine = Arc::new(start(cfg).await.unwrap());
     let app = aegisd::router_with(engine.clone(), aegisd::ApiOptions { token: TOKEN.into(), files_dir: dir.join("files"), monitor: None }).unwrap();
     aegisd::tls::install_crypto_provider();
