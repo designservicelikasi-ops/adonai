@@ -260,7 +260,8 @@ impl TickSequencer {
         while self.recent_spreads.len() > 200 {
             self.recent_spreads.pop_front();
         }
-        if matches!(t.source, TickSource::Live | TickSource::Simulated) {
+        // Receive delay only means something for a real terminal (the simulator has its own clock).
+        if t.source == TickSource::Live {
             self.recent_delays.push_back(t.delay_ms());
             while self.recent_delays.len() > 200 {
                 self.recent_delays.pop_front();

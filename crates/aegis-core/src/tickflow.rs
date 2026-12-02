@@ -196,6 +196,7 @@ fn spawn_lab(root: std::path::PathBuf, cfg: LabConfig) -> Result<LabHandle, Stri
         .spawn(move || {
             let mut batcher = Batcher::new(cfg);
             let mut failures_in_row = 0u32;
+            let mut stats_sent = std::time::Instant::now();
             loop {
                 let msg = rx_in.recv_timeout(std::time::Duration::from_millis(1_000));
                 let now = now_ms();
@@ -234,7 +235,9 @@ fn spawn_lab(root: std::path::PathBuf, cfg: LabConfig) -> Result<LabHandle, Stri
                         }
                     }
                 }
-                if wrote || timed_out {
+                // Report at least every 2 s, whatever the tick rate.
+                if wrote || timed_out || flush_all || stats_sent.elapsed() >= std::time::Duration::from_secs(2) {
+                    stats_sent = std::time::Instant::now();
                     let _ = tx_out.send(LabEvent::Stats(lab.stats(), batcher.pending()));
                 }
                 if disconnected || failures_in_row > 1_000 {

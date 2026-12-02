@@ -153,6 +153,29 @@ fn summary(st: &ApiState) -> Value {
     let shadow = v.get("shadow").cloned().unwrap_or(Value::Null);
     out.insert("shadow".into(), if shadow.is_null() { Value::Null } else { json!({ "updated_ms": shadow.get("updated_ms"), "bars_processed": shadow.get("bars_processed"), "decisions_seen": shadow.get("decisions_seen"), "candidates": shadow.get("candidates").and_then(Value::as_array).map(Vec::len), "ready": shadow.get("candidates").and_then(Value::as_array).map(|a| a.iter().filter(|c| c["stage"] == "forward" && c["role"] == "challenger").count()) }) });
     out.insert("strategies".into(), Value::Array(v.get("strategies").and_then(Value::as_array).map(|a| a.iter().map(|s| json!({ "id": s["meta"]["id"], "name": s["meta"]["name"], "stage": s["stage"], "enabled": s["enabled"], "signals": s["signals"], "forward": s["forward"] })).collect()).unwrap_or_default()));
+    // AEGIS 3.0: compact tick-first and news state for the Command Center and the top bar.
+    let tick = v.get("tick").cloned().unwrap_or(Value::Null);
+    let learning: Vec<Value> = tick.get("learning").and_then(Value::as_array).map(|a| a.iter().map(|r| json!({ "data_origin": r["data_origin"], "validated": r["validated"], "status": r["status"], "total_seen": r["total_seen"], "drift_active": r["drift_active"] })).collect()).unwrap_or_default();
+    out.insert("tick_brief".into(), json!({
+        "enabled": tick.get("enabled"),
+        "trading": tick.get("trading"),
+        "totals": tick.get("totals"),
+        "learning": learning,
+        "symbols": tick.get("symbols").and_then(Value::as_array).map(|a| a.iter().map(|x| json!({ "symbol": x["symbol"], "last_decision": x["last_decision"].as_object().map(|d| json!({ "action": d.get("action"), "ts_ms": d.get("ts_ms"), "strategy_id": d.get("strategy_id"), "confidence": d.get("confidence"), "contradictions": d.get("contradictions"), "reasons": d.get("reasons") })), "buys": x["buys"], "sells": x["sells"], "waits": x["waits"], "activity": x["features"]["activity"], "spread_points": x["features"]["spread_points"], "accepted": x["stats"]["accepted"] })).collect::<Vec<_>>()),
+        "lab": { "ticks": tick["lab"]["stats"]["ticks"], "enabled": tick["lab"]["enabled"], "errors": tick["lab"]["errors"] },
+    }));
+    let ni = v.get("news_intel").cloned().unwrap_or(Value::Null);
+    let mut clusters: Vec<Value> = ni.get("clusters").and_then(Value::as_array).cloned().unwrap_or_default();
+    clusters.retain(|c| c["importance"].as_f64().unwrap_or(0.0) >= 0.6);
+    clusters.truncate(6);
+    out.insert("news_brief".into(), json!({
+        "enabled": ni.get("enabled"),
+        "outdated": ni.get("outdated"),
+        "shocks": ni.get("shocks"),
+        "connected": ni.get("connectors").and_then(Value::as_array).map(|a| a.iter().filter(|c| c["state"] == "ok").count()),
+        "sources": ni.get("connectors").and_then(Value::as_array).map(|a| a.iter().filter(|c| c["enabled"] == true).count()),
+        "important": clusters,
+    }));
     if let Some(m) = &st.monitor {
         out.insert("system".into(), serde_json::to_value(m.snapshot()).unwrap_or(Value::Null));
     }

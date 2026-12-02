@@ -557,16 +557,44 @@ const RUMOR: &[&str] = &["sources say", "people familiar", "reportedly", "rumor"
 const FORECAST: &[&str] = &[" expected", " expects", " forecast", " projected", " projection", " outlook", " preview", " consensus", " seen at", " estimates", " will likely"];
 const OPINION: &[&str] = &["analysis", "opinion", "column", "commentary", "we think", "why ", "what to watch", "explainer", "view:"];
 
-fn count(text: &str, words: &[&str]) -> usize {
-    words.iter().filter(|w| text.contains(*w)).count()
+/// Lower-case text with every non-alphanumeric character turned into a space, padded.
+fn normalise(text: &str) -> String {
+    let t: String = text.to_lowercase().chars().map(|c| if c.is_alphanumeric() || c == '%' { c } else { ' ' }).collect();
+    format!(" {} ", t.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
+/// True when `kw` occurs at a word start. Keywords of 5+ letters may be followed by more
+/// letters (stems: "sanction" matches "sanctions"); shorter ones must be whole words
+/// ("war" does not match "Warren").
+fn has_word(norm: &str, kw: &str) -> bool {
+    let k = normalise(kw);
+    let k = k.trim();
+    if k.is_empty() {
+        return false;
+    }
+    let needle = format!(" {k}");
+    let mut from = 0;
+    while let Some(i) = norm[from..].find(&needle) {
+        let end = from + i + needle.len();
+        let next = norm[end..].chars().next().unwrap_or(' ');
+        if next == ' ' || k.chars().count() >= 5 {
+            return true;
+        }
+        from = from + i + 1;
+    }
+    false
+}
+
+fn count(norm: &str, words: &[&str]) -> usize {
+    words.iter().filter(|w| has_word(norm, w)).count()
 }
 
 pub fn classify(text: &str) -> (Category, Vec<String>) {
-    let t = text.to_lowercase();
+    let t = normalise(text);
     let mut best = (Category::Other, 0usize);
     let mut kws = Vec::new();
     for (cat, words) in CATEGORY_RULES {
-        let hits: Vec<&str> = words.iter().copied().filter(|w| t.contains(w)).collect();
+        let hits: Vec<&str> = words.iter().copied().filter(|w| has_word(&t, w)).collect();
         kws.extend(hits.iter().map(|s| s.to_string()));
         // earlier rules win ties: they are the more specific market drivers
         if hits.len() > best.1 {
@@ -579,10 +607,10 @@ pub fn classify(text: &str) -> (Category, Vec<String>) {
 }
 
 pub fn currencies_of(text: &str, source_currencies: &[String]) -> Vec<String> {
-    let t = format!(" {} ", text.to_lowercase());
+    let t = normalise(text);
     let mut out: Vec<String> = source_currencies.to_vec();
     for (c, words) in CURRENCY_RULES {
-        if words.iter().any(|w| t.contains(w)) {
+        if words.iter().any(|w| has_word(&t, w)) {
             out.push(c.to_string());
         }
     }
@@ -626,7 +654,7 @@ pub fn analyse(raw: &RawArticle, c: &ConnectorConfig, now: TimestampMs) -> Resul
     }
     let summary: String = raw.summary.chars().take(400).collect();
     let text = format!("{title}. {summary}");
-    let lower = format!(" {} ", text.to_lowercase());
+    let lower = normalise(&text);
     let (category, keywords) = classify(&text);
     let currencies = currencies_of(&text, &c.currencies);
     let hawkish = count(&lower, HAWKISH) as i32;
@@ -938,6 +966,17 @@ mod tests {
         assert!(analyse(&RawArticle { title: "x".into(), published: Some(now), ..Default::default() }, &conn(SourceTier::Media, &[]), now).is_err());
         assert!(analyse(&RawArticle { title: "A long enough title".into(), published: None, ..Default::default() }, &conn(SourceTier::Media, &[]), now).is_err());
         assert!(analyse(&RawArticle { title: "A long enough title".into(), published: Some(now + 86_400_000), ..Default::default() }, &conn(SourceTier::Media, &[]), now).is_err());
+    }
+
+    #[test]
+    fn keywords_match_whole_words_not_fragments() {
+        let (c, _) = classify("Remembering Warren Buffett: leaders mourn investing legend");
+        assert_ne!(c, Category::WarConflict);
+        assert_eq!(classify("Missile strikes as war escalates").0, Category::WarConflict);
+        assert_eq!(classify("New sanctions on oil exports").0, Category::Sanctions);
+        assert!(!currencies_of("Federal budget talks in Ottawa", &[]).contains(&"USD".to_string()) || currencies_of("Federal budget talks in Ottawa", &[]).is_empty());
+        assert!(currencies_of("The Fed and the U.S. economy", &[]).contains(&"USD".to_string()));
+        assert!(currencies_of("Bank of Canada", &[]).contains(&"CAD".to_string()));
     }
 
     #[test]
