@@ -84,6 +84,11 @@ impl CandleSeries {
         self.bars.iter().copied().collect()
     }
 
+    /// The last `n` closed bars (or fewer), oldest first.
+    pub fn tail(&self, n: usize) -> Vec<Candle> {
+        self.bars.iter().skip(self.bars.len().saturating_sub(n)).copied().collect()
+    }
+
     pub fn closes(&self) -> Vec<f64> {
         self.bars.iter().map(|c| c.close).collect()
     }

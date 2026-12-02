@@ -53,6 +53,14 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 opt-level = 1
 
+# Hot path evaluated on every tick: optimised even in development and test builds, so a debug
+# engine keeps up with a fast tick stream (and the end-to-end tests measure realistic timing).
+[profile.dev.package.aegis-tick]
+opt-level = 3
+
+[profile.dev.package.aegis-market]
+opt-level = 3
+
 [profile.release]
 opt-level = 3
 lto = "thin"

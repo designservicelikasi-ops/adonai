@@ -224,6 +224,11 @@ impl MarketEngine {
             .unwrap_or(false)
     }
 
+    /// The last `n` bars of a series (cheaper than `candles` when only the end is needed).
+    pub fn candles_tail(&self, symbol: &str, tf: Timeframe, n: usize) -> Vec<Candle> {
+        self.symbols.get(symbol).and_then(|m| m.series.get(&tf)).map(|s| s.tail(n)).unwrap_or_default()
+    }
+
     pub fn candles(&self, symbol: &str, tf: Timeframe) -> Vec<Candle> {
         self.symbols.get(symbol).and_then(|m| m.series.get(&tf)).map(|s| s.to_vec()).unwrap_or_default()
     }

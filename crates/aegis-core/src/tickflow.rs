@@ -562,10 +562,11 @@ impl Engine {
         }
         let Some(features) = st.win.features() else { return };
         st.features = Some(features.clone());
-        // The candle context changes only when a candle closes (flag set by on_closed_bar);
-        // news and costs are refreshed every 10 s. Not every second: the structure analysis is
-        // too heavy to repeat on the event loop for nothing.
-        if st.context_dirty || now - st.context_ms >= 10_000 {
+        // The candle context changes only when a candle closes (flag set by on_closed_bar), and
+        // is then recomputed at most once per second (a fast replay can close a candle on every
+        // tick); news and costs are refreshed every 10 s. The structure analysis is too heavy to
+        // repeat on the event loop for nothing.
+        if (st.context_dirty && now - st.context_ms >= 1_000) || now - st.context_ms >= 10_000 {
             st.context_dirty = false;
             st.context_ms = now;
             let ctx = self.market_context(symbol, now);
@@ -602,11 +603,11 @@ impl Engine {
         let mut total = 0.0;
         let mut parts = Vec::new();
         for (tf, w) in [(Timeframe::M1, 0.15), (Timeframe::M5, 0.25), (Timeframe::M15, 0.3), (Timeframe::H1, 0.3)] {
-            let bars = self.market.candles(symbol, tf);
+            let bars = self.market.candles_tail(symbol, tf, 300);
             if bars.is_empty() {
                 continue;
             }
-            let r = aegis_market::mtf::read_tf(tf, &bars[bars.len().saturating_sub(300)..]);
+            let r = aegis_market::mtf::read_tf(tf, &bars);
             if !r.available {
                 parts.push(format!("{tf} indisponible"));
                 continue;
