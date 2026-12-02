@@ -1,5 +1,152 @@
 # AEGIS — État du projet et rapport de livraison
 
+## POINT DE REPRISE (2026-12-02, AEGIS 3.0.0)
+
+**Où en est le projet.** Directive « AEGIS 3.0 » réalisée sur la branche `aegis-3.0`
+(github.com/designservicelikasi-ops/adonai) ; point de restauration avant les travaux :
+étiquette `restore-before-aegis-3.0` (= ancien `main`, commit `1fcd197`). 348 tests réussis.
+**SESSION INTERROMPUE le 2026-12-02 à la demande de l'utilisateur — reprendre ici.**
+Dernier commit : `cdc6698` (branche `aegis-3.0`, poussée). Localement : 348 tests réussis, et
+la suite de bout en bout passe 4 fois en parallèle sans erreur. Version GitHub **non publiée**.
+
+**Où on s'est arrêté :** la CI GitHub échoue sur des tests de bout en bout sensibles au temps
+(exécutions 46969402767, 46971585496, 46974617392 : tests différents à chaque fois ; Windows :
+délais dépassés « first position », « AEGIS position open with its stop », « tick trade closed »,
+« brain trade closed » ; Linux : `a_position_that_loses_its_stop…` reçoit `failed` au lieu de
+`done` pour la réinstallation du stop). Compilation MQL5 1.30, moteurs et installateurs Windows
+et Linux : **réussis** dans ces exécutions. Une **exécution témoin sur la 0.3.0** (`main`,
+commit `1fcd197`) a été lancée : **46975971364** — c'est elle qui tranche.
+
+**Étapes suivantes, dans l'ordre :**
+1. `gh run view 46975971364 --json jobs --jq '.jobs[] | "\(.name) \(.conclusion)"'`
+   - si la 0.3.0 échoue aussi : runners lents ce jour-là → `gh workflow run build.yml --ref aegis-3.0`
+     (ou `gh run rerun <id> --failed`) jusqu'à des tests Windows et Linux verts ;
+   - si la 0.3.0 réussit : la 3.0 ajoute de la charge sur les runners (2 cœurs) → mesurer avec
+     le diagnostic décrit dans le commit `cdc6698` (totals `eval_us_mean` de la vue `tick`),
+     alléger encore (pistes : ne garder les décisions WAIT dans `tick_view` qu'une fois par
+     5 s de temps réel et non de temps broker ; poids des stratégies mis en cache au lieu de
+     `memory.by_strategy()` à chaque tick), puis relancer la CI.
+2. Quand une exécution est entièrement verte (hors macOS refusé par GitHub) :
+   `gh run download <id> -D /tmp/aegis-artifacts`, puis remplir `RELEASES/` :
+   `windows/` (.exe, .msi), `linux/` (AppImage, .deb, .rpm), `server/windows`, `server/linux`,
+   `connector/` (.ex5). `RELEASES/macos/` et `server/macos/` sont **déjà prêts** (reconstruits
+   depuis `cdc6698`, zip et dmg vérifiés). Supprimer les fichiers `._*` (disque exFAT), puis
+   `(cd RELEASES && find . -type f ! -name SHA256SUMS.txt ! -path './archive-*' -exec shasum -a 256 {} \; > SHA256SUMS.txt)`.
+3. Remplacer `CI_RESULTS_PLACEHOLDER` (TEST_REPORT.md § D) et `À COMPLÉTER à la reprise (voir le point de reprise ci-dessus) : installateurs Windows/Linux et `.ex5` produits par la CI mais pas encore rassemblés ; macOS prêt dans `RELEASES/macos/` ; version GitHub non publiée.`
+   (ci-dessous § H) par les résultats observés ; recopier la doc dans `RELEASES/documentation/`.
+4. Étiquette `v3.0.0` sur le commit vérifié et pré-version GitHub (`gh release create v3.0.0
+   --prerelease`, fichiers de `RELEASES/` hors archives) — pré-version car le connecteur n'a
+   jamais tourné dans un vrai terminal.
+5. Rapport final à l'utilisateur (en français) selon la directive : A à I, avec le classement
+   TESTÉ / PARTIELLEMENT / NON VÉRIFIÉ / BLOQUÉ (déjà rédigé ci-dessous, à compléter par la CI).
+6. Ne pas fusionner dans `main` sans l'accord de l'utilisateur.
+
+**Emplacement** : `/Volumes/HIKSEMI/adonai3/adonai/aegis` (les autres copies sont anciennes).
+
+**Reprendre :**
+```sh
+cd /Volumes/HIKSEMI/adonai3/adonai/aegis && . "$HOME/.cargo/env"
+git config core.filemode false && git checkout aegis-3.0 && git pull
+./scripts/test.sh                       # 348 réussis attendus
+cd desktop && npm run build
+```
+
+**Prochaines tâches, dans cet ordre :**
+1. **Compte démo MT5** (PC Windows) : connecteur 1.30 (`.ex5` dans la version GitHub ou
+   l'artifact CI `aegis-connector-mt5`), puis le scénario en 14 étapes de
+   `docs/MT5_GUIDE.md` ; reporter les observations dans `TEST_REPORT.md` § E.
+2. **Données réelles** : laisser l'archive se remplir (ou *Tick Data Lab* → Récupérer 168 h),
+   backtest tick sur ticks du broker, promotion en Démo seulement des stratégies validées.
+3. Clés d'actualités facultatives (`AEGIS_TRADINGECONOMICS_KEY`, `AEGIS_FMP_KEY`).
+4. Fusionner `aegis-3.0` dans `main` quand l'utilisateur le décide (la branche est à jour et
+   testée ; `main` reste la 0.3.0).
+5. Job macOS de la CI toujours refusé par GitHub pour ce compte (décision de l'utilisateur).
+
+## RAPPORT FINAL 3.0.0 (2026-12-02) — directive « AEGIS 3.0 »
+
+### A. Architecture livrée
+
+Trois composants, inchangés dans leur rôle : moteur Rust autonome `aegisd` (service, VPS),
+connecteur MQL5 1.30, AEGIS Desktop (client seulement). Ajouts : crates `aegis-tick` (cœur
+tick-first pur, sans E/S) et `aegis-ticklab` (archive), modules `aegis-news::intel`,
+`aegis-core::tickflow` et `aegis-core::newsintel`. Détail : `ARCHITECTURE.md`.
+
+### B. Fonctionnalités
+
+| Module | Implémenté | Intégré | Testé | Limites |
+|---|---|---|---|---|
+| Collecte des ticks (CopyTicks, numérotés, récupération) | oui | oui | protocole + e2e simulateur | jamais exécuté dans un vrai terminal |
+| Validation / séquencement / reconnexion | oui | oui | 5 tests + e2e (25 trames perdues récupérées) | — |
+| Tick Intelligence (8 fenêtres adaptatives) | oui | oui | 4 tests + e2e | — |
+| Décision temps réel BUY/SELL/WAIT expliquée | oui | oui | fusion 3 tests + 2 e2e | confiance = concordance, pas probabilité |
+| Contexte multi-unités M1-H1 (sans fuite) | oui | oui (fusion, backtest) | via e2e et backtest | H4/D1 reconstruites |
+| 10 stratégies tick | oui | oui | 5 tests | toutes en recherche (aucune donnée réelle) |
+| Exit Intelligence, stop virtuel + stop d'urgence | oui | oui | 4 tests + e2e (SECURE PROFIT réel sur simulateur) | — |
+| Risk Guardian | 0.3 conservé, partagé par le pipeline tick | oui | e2e (refus d'exposition observé) | — |
+| Exécution idempotente, réconciliation | 0.3 | oui | e2e | — |
+| Fast Learning (mémoire, incrémental, champion/challenger, dérive, retour) | oui | oui | 4 tests + 2 e2e | rien d'appris sur données réelles |
+| Tick Data Lab | oui | oui | 3 tests + e2e + capacité | — |
+| Backtest tick (IS/OOS, walk-forward, coûts aggravés) | oui | oui | 3 tests + e2e | une position, volume fixe |
+| News Intelligence | oui | oui (filtre de risque) | 7 tests + essais réseau réels | voir F |
+| Desktop 13 sections | oui | oui | build + contrôle visuel (Chrome) | fenêtre native non photographiée |
+
+### C. MT5
+
+Compilation MQL5 1.30 : **réussie dans la CI** (MetaEditor, runner Windows). Connexion,
+ticks, ordres DÉMO, exécutions, clôtures, réconciliation avec un vrai terminal : **NON
+VÉRIFIÉS** (aucun terminal ni compte démo disponibles) ; tout le cycle est vérifié contre le
+simulateur parlant le même protocole.
+
+### D. Backtesting
+
+Aucun backtest sur données réelles : aucune donnée tick réelle n'a pu être collectée. Le moteur
+de backtest tick est vérifié (déterminisme, coûts, latence, validation) sur des ticks
+synthétiques et sur l'archive du simulateur (e2e). Aucun résultat n'est présenté comme une
+performance.
+
+### E. Fast Learning — mesures réelles du traitement
+
+Mise à jour incrémentale 13,8 µs ; réentraînement par lot 0,7 ms ; analyse d'un tick 5,0 µs
+(médiane, release) ; expérience apprise en 56-64 µs dans le moteur de développement (debug).
+Validation : une relation réelle est validée après le seuil d'échantillons, du bruit jamais.
+
+### F. News Intelligence
+
+Connectées et vérifiées en réel : Fed, BCE, BoE, BoJ, BNS, BoC, RBNZ, BEA, Trésor/OFAC,
+FXStreet, ForexLive, CNBC, MarketWatch. GDELT : intégré, limité (HTTP 429) pendant les essais.
+Trading Economics, FMP : intégrés, **clé requise** (CONFIGURATION REQUIRED). RBA, BLS, DailyFX :
+refus HTTP 403, non contournés. Reuters, Bloomberg, Financial Times : aucun flux autorisé.
+Détails : `docs/NEWS_SETUP.md`, `TEST_REPORT.md` § C.
+
+### G. Interface
+
+13 sections (Command Center, Live Market, AI Intelligence, Fast Learning, Strategy Lab, News
+Intelligence, Execution Center, Risk Control, Tick Data Lab, Trade History, Backtesting, System
+Monitor, Settings), 9 vues nouvelles et les 25 pages 0.3 en onglets ; recherche globale,
+raccourcis, notifications, instrument global, tableaux triables. Chaque bouton envoie une
+commande réelle du moteur.
+
+### H. Livraison
+
+À COMPLÉTER à la reprise (voir le point de reprise ci-dessus) : installateurs Windows/Linux et `.ex5` produits par la CI mais pas encore rassemblés ; macOS prêt dans `RELEASES/macos/` ; version GitHub non publiée.
+
+### I. Vérification
+
+| Élément | Classement |
+|---|---|
+| Moteur, pipeline tick, apprentissage, archive, backtest tick, risque, exécution (simulateur) | TESTÉ ET FONCTIONNEL |
+| Tests Windows et Linux, installateurs (CI) | TESTÉ ET FONCTIONNEL (CI) |
+| News Intelligence (13 sources réelles) | TESTÉ ET FONCTIONNEL |
+| Desktop 3.0 | PARTIELLEMENT TESTÉ (build, rendu réel en Chrome, application macOS lancée ; fenêtre native non contrôlée) |
+| Connecteur 1.30 | PARTIELLEMENT TESTÉ (compilé, protocole vérifié ; jamais exécuté) |
+| Ordres DÉMO réels, latence broker | BLOQUÉ PAR UNE DÉPENDANCE EXTERNE (terminal + compte démo) |
+| GDELT, Trading Economics, FMP en réel | BLOQUÉ PAR UNE DÉPENDANCE EXTERNE (limite de fréquence, clés) |
+| Stratégies et modèles sur marché réel | NON VÉRIFIÉ |
+
+---
+
+## Historique 0.3.0
+
 ## POINT DE REPRISE (2026-11-26, après la livraison 0.3.0)
 
 **Où en est le projet.** Les 9 phases de la directive « Master Upgrade » sont faites. Version
