@@ -1243,7 +1243,7 @@ impl Engine {
         });
     }
 
-    pub(crate) async fn on_tick_backtest_done(&mut self, req: TickBacktestRequest, outcome: Result<(serde_json::Value, Vec<Experience>, Vec<(String, u32, u32, f64)>), String>) -> crate::command::Reply {
+    pub(crate) async fn on_tick_backtest_done(&mut self, req: TickBacktestRequest, outcome: TickBacktestOutcome) -> crate::command::Reply {
         let (summary, experiences, per_strategy) = outcome?;
         let data_origin = req.data_origin.clone();
         let origin = if data_origin == "synthetic" { DataOrigin::Synthetic } else { DataOrigin::Broker };
@@ -1302,6 +1302,9 @@ impl Engine {
     }
 }
 
+/// Summary, experiences, and out-of-sample (strategy, trades, wins, net) of a tick backtest.
+pub(crate) type TickBacktestOutcome = Result<(serde_json::Value, Vec<Experience>, Vec<(String, u32, u32, f64)>), String>;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TickBacktestRequest {
     pub symbol: String,
@@ -1340,7 +1343,7 @@ fn default_data_origin() -> String {
     "broker".into()
 }
 
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+#[allow(clippy::too_many_arguments)]
 fn run_tick_backtest(
     root: &std::path::Path,
     req: &TickBacktestRequest,
@@ -1352,7 +1355,7 @@ fn run_tick_backtest(
     params: &[(String, serde_json::Value, f64)],
     candles: &HashMap<Timeframe, Vec<Candle>>,
     news: &[(TimestampMs, String)],
-) -> Result<(serde_json::Value, Vec<Experience>, Vec<(String, u32, u32, f64)>), String> {
+) -> TickBacktestOutcome {
     let spec = spec.ok_or("spécification de l'instrument inconnue (connectez le terminal au moins une fois)")?;
     let lab = TickLab::open(root).map_err(|e| e.to_string())?;
     let to = if req.to_ms > 0 { req.to_ms } else { i64::MAX };

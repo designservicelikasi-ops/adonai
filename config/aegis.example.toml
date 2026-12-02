@@ -205,3 +205,87 @@ live_default_hours = 8           # durée d'une autorisation LIVE donnée par se
 [retention]
 candle_days = 1095
 snapshot_days = 180
+
+# ======================================================================== AEGIS 3.0
+
+[tick]                           # Pipeline tick-first (voir docs/LEARNING_GUIDE.md et docs/MT5_GUIDE.md)
+enabled = true                   # analyse à chaque tick (séquencement, fenêtres, décisions BUY/SELL/WAIT, archive)
+trading = true                   # les stratégies tick peuvent proposer des entrées (toujours soumises au stade, au mode, à l'autonomie et au risque)
+sl_mode = "broker"               # "broker" = stop classique chez le broker ; "virtual" = stop serré géré par l'Exit Intelligence
+emergency_sl_multiple = 2.5      # mode virtual : le broker garde un stop d'urgence à 2,5 × le stop serré (jamais sans limite)
+entry_min_interval_ms = 5000     # au plus une proposition d'entrée par instrument toutes les 5 s
+exit_interval_ms = 100           # réévaluation de chaque position tick toutes les 100 ms
+max_positions_per_symbol = 1
+
+[tick.sequencer]
+gap_ms = 30000                   # silence au-delà duquel les statistiques des fenêtres repartent de zéro
+reorder_tolerance_ms = 2000      # tick plus ancien que le flux : archivé s'il est dans cette tolérance, refusé sinon
+spike_sigma = 12.0               # saut de prix > 12 écarts-types ET > spike_min_points : tick « suspect » (jamais déclencheur)
+spike_min_points = 30.0
+spread_spike_ratio = 6.0
+max_recovery_ms = 600000         # plage maximale demandée au terminal en une récupération (CopyTicksRange)
+
+[tick.features]
+windows_ms = [100, 250, 500, 1000, 2000, 3000, 5000, 10000]
+adaptive = true                  # fenêtre élargie (×2, jusqu'à ×4) tant qu'elle contient moins de min_ticks ticks
+min_ticks = 4
+adaptive_max_factor = 4.0
+max_ticks = 20000
+
+[tick.fusion]
+min_score = 0.35                 # score (force × poids appris) minimal du côté gagnant
+max_opposition = 0.5             # propositions opposées ≥ 50 % du score gagnant : contradiction → WAIT
+mtf_veto_strength = 0.6          # contexte M1-H1 opposé à 60 % ou plus : WAIT
+min_target_cost_ratio = 2.0      # la cible doit couvrir 2 fois les coûts (spread + commission + glissement)
+max_spread_z = 2.5
+min_interval_ms = 1000
+
+[tick.exit]                      # Exit Intelligence
+secure_min_net_points = 2.0      # prendre un petit gain net quand le momentum se retourne
+giveback_arm_points = 6.0        # après 6 points de gain, clôturer si la moitié est rendue
+giveback_ratio = 0.5
+max_hold_ms = 120000             # sans gain après 2 min : clôture ; toute position après 4 min
+spread_exit_z = 4.0
+emergency_spread_ratio = 5.0
+stale_data_ms = 15000            # flux figé 15 s avec une position ouverte : clôture d'urgence
+breakeven_at_target_share = 0.6  # à 60 % de la cible : stop au point mort + coûts
+partial_at_target_share = 0.0    # 0 = pas de clôture partielle
+tp_extend_share = 0.0            # 0 = la cible n'est jamais prolongée
+
+[tick.learn]                     # Fast Learning (apprentissage incrémental)
+memory_capacity = 50000          # expériences gardées en mémoire (toutes restent en base)
+window = 400                     # fenêtre d'évaluation hors échantillon
+min_samples = 200                # prédictions hors échantillon exigées avant toute validation
+min_brier_gain = 0.005           # le champion doit battre la fréquence de base d'au moins ce Brier
+promotion_margin = 0.003         # un challenger doit battre le champion de cette marge, sur les deux moitiés
+drift_delta = 0.005              # détection de dérive (Page-Hinkley)
+drift_threshold = 3.0
+refit_every = 250                # nouveau challenger réentraîné par lot toutes les 250 expériences
+neighbours = 25                  # situations comparables recherchées
+
+[ticklab]                        # Tick Data Lab (voir docs/BACKTEST_GUIDE.md)
+enabled = true                   # archive dans <data_dir>/ticks
+batch_ticks = 5000               # 1 000, 5 000, 10 000…
+max_batch_age_ms = 300000        # un lot partiel est écrit au bout de 5 min
+retention_days = 0               # 0 = conserver indéfiniment ; sinon suppression des lots VÉRIFIÉS plus anciens
+
+[news_intel]                     # News Intelligence externe (voir docs/NEWS_SETUP.md)
+enabled = true
+keep_hours = 72
+study_reactions = true           # mesurer la réaction du marché (ticks archivés) après les informations importantes
+reaction_min_importance = 0.55
+# Sources : la liste par défaut (14 flux vérifiés + GDELT + Trading Economics + FMP) s'applique si
+# `connectors` est absent. Pour la remplacer, déclarez des tables [[news_intel.connectors]] :
+#   id, name, kind ("rss" | "gdelt" | "trading_economics" | "fmp"), tier ("official" | "agency" |
+#   "provider" | "media" | "aggregator" | "unverified"), url (https://, {key} = clé), key_env,
+#   currencies, enabled, refresh_minutes.
+
+[news_intel.shock]               # détecteur de choc d'actualité
+window_min = 15
+baseline_min = 240
+surge_ratio = 4.0
+min_items = 4
+official_importance = 0.85
+suspend_min = 10                 # entrées suspendues 10 min sur les instruments exposés
+spread_z = 3.0
+burst = 3.0

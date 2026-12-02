@@ -499,7 +499,7 @@ impl Registry {
         }
         self.revalidate(now);
         self.consider_promotion(now);
-        if self.cfg.refit_every > 0 && self.stats.experiences % self.cfg.refit_every == 0 {
+        if self.cfg.refit_every > 0 && self.stats.experiences.is_multiple_of(self.cfg.refit_every) {
             self.refit(now);
         }
         let us = t.elapsed().as_secs_f64() * 1e6;
@@ -625,7 +625,7 @@ mod tests {
             id: format!("e{i}"),
             ts_ms: i as i64 * 1000,
             symbol: "EURUSD".into(),
-            strategy_id: if i % 2 == 0 { "tick_momentum".into() } else { "micro_reversal".into() },
+            strategy_id: if i.is_multiple_of(2) { "tick_momentum".into() } else { "micro_reversal".into() },
             side: Side::Buy,
             origin: "backtest".into(),
             features,

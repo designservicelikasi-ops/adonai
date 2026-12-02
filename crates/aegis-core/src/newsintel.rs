@@ -386,7 +386,7 @@ impl Engine {
         items.sort_by_key(|i| std::cmp::Reverse(i.published_ms));
         items.truncate(300);
         let mut clusters: Vec<intel::Cluster> = self.news_intel.store.clusters.values().cloned().collect();
-        clusters.sort_by(|a, b| b.last_update_ms.cmp(&a.last_update_ms));
+        clusters.sort_by_key(|c| std::cmp::Reverse(c.last_update_ms));
         clusters.truncate(200);
         let mut by_category = BTreeMap::new();
         let mut by_currency = BTreeMap::new();

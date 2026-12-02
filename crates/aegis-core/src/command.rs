@@ -147,12 +147,7 @@ pub(crate) enum Internal {
     SweepDone { reply: oneshot::Sender<Reply>, outcome: Result<Box<aegis_backtest::sweep::SweepReport>, String> },
     NewsIntelFetched { id: String, result: Result<aegis_news::intel::FetchOutcome, aegis_news::intel::FetchError> },
     NewsReactions { reactions: Vec<crate::newsintel::Reaction>, studied: Vec<String> },
-    #[allow(clippy::type_complexity)]
-    TickBacktestDone {
-        reply: oneshot::Sender<Reply>,
-        req: crate::tickflow::TickBacktestRequest,
-        outcome: Result<(serde_json::Value, Vec<aegis_tick::learn::Experience>, Vec<(String, u32, u32, f64)>), String>,
-    },
+    TickBacktestDone { reply: oneshot::Sender<Reply>, req: crate::tickflow::TickBacktestRequest, outcome: crate::tickflow::TickBacktestOutcome },
 }
 
 fn seg_view(s: &SegmentResult) -> BacktestSegmentView {
