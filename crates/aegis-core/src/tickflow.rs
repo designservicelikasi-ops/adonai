@@ -108,6 +108,7 @@ pub(crate) struct SymbolTicks {
     pub features: Option<TickFeatures>,
     pub context: MarketContext,
     pub context_ms: TimestampMs,
+    pub context_dirty: bool,
     pub last_entry_ms: TimestampMs,
     pub last_decision: Option<Decision>,
     pub decisions: VecDeque<Decision>,
@@ -501,6 +502,7 @@ impl Engine {
             features: None,
             context: MarketContext::default(),
             context_ms: 0,
+            context_dirty: true,
             last_entry_ms: 0,
             last_decision: None,
             decisions: VecDeque::new(),
@@ -560,7 +562,11 @@ impl Engine {
         }
         let Some(features) = st.win.features() else { return };
         st.features = Some(features.clone());
-        if now - st.context_ms >= 1_000 {
+        // The candle context changes only when a candle closes (flag set by on_closed_bar);
+        // news and costs are refreshed every 10 s. Not every second: the structure analysis is
+        // too heavy to repeat on the event loop for nothing.
+        if st.context_dirty || now - st.context_ms >= 10_000 {
+            st.context_dirty = false;
             st.context_ms = now;
             let ctx = self.market_context(symbol, now);
             if let Some(st) = self.tick.symbols.get_mut(symbol) {
@@ -574,6 +580,13 @@ impl Engine {
         t.evaluations += 1;
         t.eval_us_mean += (us - t.eval_us_mean) / t.evaluations as f64;
         t.eval_us_max = t.eval_us_max.max(us);
+    }
+
+    /// A candle closed: the tick context of this instrument must be recomputed.
+    pub(crate) fn tick_context_dirty(&mut self, symbol: &str) {
+        if let Some(st) = self.tick.symbols.get_mut(symbol) {
+            st.context_dirty = true;
+        }
     }
 
     pub(crate) fn send_raw_pub(&mut self, body: aegis_protocol::Body) -> Result<(), String> {

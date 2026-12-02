@@ -64,6 +64,7 @@ impl Engine {
                 self.db_failed(&e.to_string());
             }
         }
+        self.tick_context_dirty(&bar.symbol);
         let bars = self.market.candles(&bar.symbol, bar.timeframe);
 
         // Model inference on the bar that just closed.
