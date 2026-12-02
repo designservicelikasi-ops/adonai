@@ -423,3 +423,29 @@ async fn sqlx_count(s: &Store) -> i64 {
     // The 0.2 columns are still readable after the rollback.
     s.journal_stats_count().await.unwrap()
 }
+
+#[tokio::test]
+async fn migration_0009_experiences_and_news_round_trip_and_rollback() {
+    let dir = std::env::temp_dir().join(format!("aegis-m9-{}", aegis_types::new_id("t")));
+    let s = Store::open(&dir.join("aegis.db")).await.unwrap();
+    for i in 0..5 {
+        let p = serde_json::json!({ "id": format!("e{i}"), "net": i as f64 });
+        assert!(s.insert_experience(&format!("e{i}"), 100 + i, "EURUSD", "tick_momentum", "demo", "broker", i as f64, &p).await.unwrap());
+    }
+    assert!(!s.insert_experience("e0", 100, "EURUSD", "tick_momentum", "demo", "broker", 0.0, &serde_json::json!({})).await.unwrap(), "same id stored once");
+    s.insert_experience("x", 1, "EURUSD", "tick_momentum", "simulator", "synthetic", 0.0, &serde_json::json!({ "id": "x" })).await.unwrap();
+    let last3 = s.load_experiences("broker", 3).await.unwrap();
+    assert_eq!(last3.iter().map(|v| v["id"].as_str().unwrap().to_string()).collect::<Vec<_>>(), vec!["e2", "e3", "e4"], "most recent, oldest first");
+    assert_eq!(s.count_experiences().await.unwrap().len(), 2);
+    s.upsert_news_item("n1", "c1", 1_000, 1_100, "ECB", "monetary_policy", 0.9, &serde_json::json!({ "title": "ECB" })).await.unwrap();
+    s.upsert_news_item("n1", "c1", 1_000, 1_200, "ECB", "monetary_policy", 0.95, &serde_json::json!({ "title": "ECB v2" })).await.unwrap();
+    let n = s.news_items_since(0, 10).await.unwrap();
+    assert_eq!((n.len(), n[0]["title"].as_str()), (1, Some("ECB v2")));
+    let down = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/migrations_down/0009_tick_first.down.sql")).unwrap();
+    s.run_sql_script(&down).await.unwrap();
+    assert!(s.load_experiences("broker", 3).await.is_err());
+    s.close().await;
+    let s = Store::open(&dir.join("aegis.db")).await.unwrap();
+    assert!(s.load_experiences("broker", 3).await.unwrap().is_empty(), "re-applied, empty");
+    s.close().await;
+}

@@ -114,6 +114,24 @@ pub enum Command {
     SetSymbolEnabled { symbol: String, enabled: bool },
     /// Data quality audit of a stored history.
     AuditData { symbol: String, timeframe: Timeframe, origin: DataOrigin },
+    /// AEGIS 3.0: enable/disable, stage or parameters of a tick strategy.
+    SetTickStrategy {
+        id: String,
+        #[serde(default)]
+        enabled: Option<bool>,
+        #[serde(default)]
+        stage: Option<StrategyStage>,
+        #[serde(default)]
+        params: Option<serde_json::Value>,
+    },
+    /// Tick backtest on archived ticks, with walk-forward validation (optionally learned from).
+    RunTickBacktest(crate::tickflow::TickBacktestRequest),
+    /// Fast Learning: return to the previous champion ("broker" or "synthetic").
+    TickModelRollback { data_origin: String },
+    /// Tick Data Lab: "flush", "verify" or "retention".
+    TickLab { action: String },
+    /// Ask the terminal for the last `hours` of ticks (CopyTicksRange), archived on arrival.
+    CollectTickHistory { symbol: String, hours: i64 },
     Shutdown,
 }
 
@@ -125,6 +143,12 @@ pub(crate) enum Internal {
     ProbabilityDone { reply: oneshot::Sender<Reply>, outcome: Result<Box<aegis_probability::ProbabilityModel>, String> },
     BrainRetrained { reply: Option<oneshot::Sender<Reply>>, results: Vec<crate::brain::RetrainOutcome> },
     SweepDone { reply: oneshot::Sender<Reply>, outcome: Result<Box<aegis_backtest::sweep::SweepReport>, String> },
+    #[allow(clippy::type_complexity)]
+    TickBacktestDone {
+        reply: oneshot::Sender<Reply>,
+        req: crate::tickflow::TickBacktestRequest,
+        outcome: Result<(serde_json::Value, Vec<aegis_tick::learn::Experience>, Vec<(String, u32, u32, f64)>), String>,
+    },
 }
 
 fn seg_view(s: &SegmentResult) -> BacktestSegmentView {
@@ -186,6 +210,14 @@ impl Engine {
             Command::SetDefaultProfile { profile } => self.set_default_profile(profile).await,
             Command::SetSymbolEnabled { symbol, enabled } => self.cmd_symbol_enabled(&symbol, enabled).await,
             Command::AuditData { symbol, timeframe, origin } => self.cmd_audit_data(&symbol, timeframe, origin).await,
+            Command::SetTickStrategy { id, enabled, stage, params } => self.cmd_tick_strategy(&id, enabled, stage, params).await,
+            Command::RunTickBacktest(req) => {
+                self.start_tick_backtest(req, reply);
+                return;
+            }
+            Command::TickModelRollback { data_origin } => self.cmd_tick_rollback(&data_origin).await,
+            Command::TickLab { action } => self.cmd_ticklab(&action),
+            Command::CollectTickHistory { symbol, hours } => self.cmd_collect_ticks(&symbol, hours),
             Command::Kill { reason } => {
                 let reason = if reason.trim().is_empty() { "arrêt manuel".to_string() } else { reason };
                 self.engage_kill(&reason, "user").await;
@@ -553,6 +585,11 @@ impl Engine {
                 }
             }
             Internal::NewsFetched(results) => self.on_news(results).await,
+            Internal::TickBacktestDone { reply, req, outcome } => {
+                let r = self.on_tick_backtest_done(req, outcome).await;
+                let _ = reply.send(r);
+                self.publish().await;
+            }
             Internal::SweepDone { reply, outcome } => {
                 self.on_sweep_done(reply, outcome).await;
                 self.publish().await;

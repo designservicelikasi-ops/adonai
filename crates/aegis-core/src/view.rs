@@ -272,6 +272,9 @@ pub struct DataStats {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EngineView {
+    /// AEGIS 3.0 tick-first pipeline: features, decisions, exits, learning, archive.
+    #[serde(default)]
+    pub tick: crate::tickflow::TickView,
     pub now_ms: TimestampMs,
     pub started_ms: TimestampMs,
     pub version: String,

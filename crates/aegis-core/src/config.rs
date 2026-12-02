@@ -177,6 +177,10 @@ pub struct EngineConfig {
     /// Model drift guard and research resources.
     pub models: crate::learning::ModelsSection,
     pub retention: RetentionSection,
+    /// AEGIS 3.0 tick-first pipeline (sequencing, features, tick strategies, fusion, exits, Fast Learning).
+    pub tick: crate::tickflow::TickSection,
+    /// Tick Data Lab (compressed tick archive).
+    pub ticklab: aegis_ticklab::LabConfig,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -211,6 +215,8 @@ impl EngineConfig {
         self.intelligence.validate().map_err(ConfigLoadError::Invalid)?;
         self.micro.validate().map_err(ConfigLoadError::Invalid)?;
         self.models.validate().map_err(ConfigLoadError::Invalid)?;
+        self.tick.validate().map_err(ConfigLoadError::Invalid)?;
+        self.ticklab.validate().map_err(ConfigLoadError::Invalid)?;
         if self.autonomy.default_profile.needs_grant() {
             return bad("autonomy.default_profile must be observer or research_autonomy (trading profiles need an explicit grant)".into());
         }

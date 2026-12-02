@@ -155,6 +155,8 @@ pub(crate) struct Engine {
     pub out_tx: mpsc::Sender<Body>,
     pub internal_tx: mpsc::Sender<Internal>,
     pub view_tx: watch::Sender<Arc<EngineView>>,
+    /// AEGIS 3.0 tick-first pipeline state.
+    pub tick: crate::tickflow::TickFlow,
 }
 
 /// Handle owned by the host application (desktop app, daemon, tests).
@@ -390,6 +392,7 @@ pub async fn start(cfg: EngineConfig) -> anyhow::Result<EngineHandle> {
         view_tx,
         store,
         cfg,
+        tick: Default::default(),
     };
     for d in engine.store.deals_since(now - 30 * 86_400_000, 200).await?.into_iter().rev() {
         engine.deals.push_back(d);
@@ -398,6 +401,8 @@ pub async fn start(cfg: EngineConfig) -> anyhow::Result<EngineHandle> {
     engine.load_portfolio().await;
     engine.load_probability_models().await;
     engine.load_brain().await;
+    engine.load_tickflow().await;
+    engine.load_tick_evidence().await;
     // First automatic backup one period after the last one (not at every restart).
     engine.last_auto_backup_ms = engine.store.kv_get::<TimestampMs>("last_auto_backup_ms").await?.unwrap_or(now);
     if engine.cfg.shadow.enabled {
@@ -503,6 +508,7 @@ fn empty_view(cfg: &EngineConfig, now: TimestampMs) -> EngineView {
         logs: Vec::new(),
         audit: Vec::new(),
         data: DataStats { db_path: cfg.db_path().display().to_string(), db_ok: true, audit_entries_verified: None, audit_error: None, last_backup: None, candles: Vec::new() },
+        tick: Default::default(),
     }
 }
 
@@ -539,6 +545,7 @@ impl Engine {
                 }
             }
         }
+        self.tick_shutdown();
         self.store.close().await;
     }
 
@@ -644,6 +651,9 @@ impl Engine {
                     info.login, info.server, info.trade_mode.as_str()
                 ));
                 self.conn = Some(Conn { id: conn, info, peer, connected_ms: now, last_rx_ms: now, frames_in: 0, frames_out: 0 });
+                for s in self.tick.symbols.values_mut() {
+                    s.seq.reset_sequence();
+                }
                 self.snap = (0, Vec::new(), Vec::new());
                 self.load_forward().await;
             }
@@ -689,16 +699,21 @@ impl Engine {
                 }
                 if first {
                     self.log("info", "market", format!("instrument {} enregistré", spec.symbol));
+                    self.load_tick_evidence_for(&spec.symbol).await;
                 }
                 self.shadow_spec(&spec);
                 self.specs.insert(spec.symbol.clone(), spec);
             }
-            Body::Tick { symbol, time, bid, ask } => {
-                self.track_excursions(&symbol, &Tick { ts_ms: time, bid, ask });
-                let closed = self.market.on_tick(&symbol, Tick { ts_ms: time, bid, ask }, now);
-                for bar in closed {
-                    self.on_closed_bar(bar).await;
-                }
+            Body::Tick { symbol, time, bid, ask, last, vol, flags, tseq, rec } => {
+                let source = if rec {
+                    aegis_tick::TickSource::Recovered
+                } else if self.terminal() == Some(TerminalKind::Simulator) {
+                    aegis_tick::TickSource::Simulated
+                } else {
+                    aegis_tick::TickSource::Live
+                };
+                let t = aegis_tick::RichTick { ts_ms: time, recv_ms: now, bid, ask, last, volume: vol, flags, seq: tseq, source, quality: Default::default() };
+                self.on_rich_tick(&symbol, t).await;
             }
             Body::Account { .. } => {
                 if let Some(a) = body.to_account(now) {
@@ -873,6 +888,7 @@ impl Engine {
         self.positions = positions;
         self.pending = pending;
         if !closed.is_empty() {
+            self.tick_on_closed(&closed).await;
             self.forget_closed_positions().await;
             let open: Vec<i64> = self.positions.iter().map(|p| p.ticket).collect();
             self.position_decisions.retain(|d| open.contains(&d.ticket));
@@ -896,6 +912,7 @@ impl Engine {
             acc.day.on_deal(&d);
         }
         self.persist_accounting().await;
+        self.tick_on_deal(&d);
         self.journal_on_deal(&d).await;
         self.brain.stale = true;
         self.shadow_trade(d.position_ticket).await;
@@ -954,6 +971,7 @@ impl Engine {
                     self.latency.on_fill_slippage(cid, *s);
                 }
                 self.journal_on_fill(cid, *ticket, *price, *volume, slip_cost).await;
+                self.tick_on_filled(cid, *ticket, *price).await;
                 self.bind_owner(cid, *ticket).await;
                 let slip = slippage_points.map(|s| format!(", glissement {s:+.1} pts")).unwrap_or_default();
                 let part = if *volume + 1e-9 < *requested_volume { format!(" PARTIEL ({volume}/{requested_volume})") } else { String::new() };
@@ -966,6 +984,7 @@ impl Engine {
             }
             ExecEvent::Rejected { cid, retcode, message } => {
                 self.inflight.remove(cid);
+                self.tick_on_not_executed(cid);
                 self.log("warn", "execution", format!("ordre {cid} REJETÉ par le broker (code {retcode}): {message}"));
             }
             ExecEvent::TimedOut { cid } => {
@@ -977,11 +996,13 @@ impl Engine {
                 let price = self.positions.iter().find(|p| p.ticket == *ticket).map(|p| p.price_open).unwrap_or(0.0);
                 let volume = self.positions.iter().find(|p| p.ticket == *ticket).map(|p| p.volume).unwrap_or(0.0);
                 self.journal_on_fill(cid, *ticket, price, volume, 0.0).await;
+                self.tick_on_filled(cid, *ticket, price).await;
                 self.bind_owner(cid, *ticket).await;
                 self.log("warn", "execution", format!("ordre {cid} retrouvé sur le compte (ticket {ticket}) lors de la réconciliation"));
             }
             ExecEvent::ReconciledNotExecuted { cid } => {
                 self.inflight.remove(cid);
+                self.tick_on_not_executed(cid);
                 self.log("warn", "execution", format!("ordre {cid}: non exécuté (confirmé par la réconciliation)"));
             }
             ExecEvent::CommandDone { cid, action, ticket } => {
@@ -1029,6 +1050,7 @@ impl Engine {
         self.portfolio_tick(now);
         self.brain_tick(now).await;
         self.run_ops(now).await;
+        self.tick_timer(now).await;
         // The probe runs in the background so a stuck database never stalls the engine.
         if now - self.last_db_ping_ms >= 3_000 && !self.ping_in_flight {
             self.last_db_ping_ms = now;
@@ -1311,6 +1333,7 @@ impl Engine {
                 last_backup: self.last_backup.clone(),
                 candles: self.cache.candles.clone(),
             },
+            tick: self.tick_view(),
         };
         let _ = self.view_tx.send(Arc::new(view));
     }

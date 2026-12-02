@@ -1171,3 +1171,164 @@ async fn a_disabled_instrument_takes_no_entry_and_the_portfolio_describes_each_i
     sim.stop().await;
     h.shutdown().await;
 }
+
+// ------------------------------------------------------------------ AEGIS 3.0 tick-first
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn tick_first_pipeline_recovers_lost_ticks_archives_backtests_and_learns() {
+    let dir = temp_dir("tick-first");
+    let mut cfg = config(&dir);
+    cfg.ticklab.batch_ticks = 500;
+    let h = start(cfg.clone()).await.unwrap();
+    let (psk, _) = resolve_shared_key(&cfg).unwrap();
+    let mut s = SimTerminalConfig::new(&h.bridge_addr.to_string(), &psk);
+    s.history = quiet_history(300);
+    s.feed = PriceFeed::Synthetic { seed: 11 };
+    s.tick_interval_ms = 2;
+    s.sim_ms_per_tick = 100;
+    let sim = spawn(s);
+
+    // 1. every tick is sequenced, analysed on several windows and decided on (BUY / SELL / WAIT)
+    let v = wait_for(&h, "tick features and decisions", |v| {
+        v.tick.symbols.iter().any(|s| s.symbol == SIM_SYMBOL && s.stats.accepted > 300 && s.features.is_some() && s.buys + s.sells + s.waits > 10)
+    })
+    .await;
+    let t = v.tick.symbols.iter().find(|s| s.symbol == SIM_SYMBOL).unwrap();
+    let f = t.features.as_ref().unwrap();
+    assert_eq!(f.windows.len(), 8, "8 windows from 100 ms to 10 s");
+    assert!(t.last_decision.as_ref().is_some_and(|d| !d.reasons.is_empty()), "every decision is explained");
+    assert_eq!(v.tick.strategies.len(), 10);
+    assert!(v.tick.strategies.iter().all(|s| s.stage == "research"), "tick strategies start in research");
+
+    // 2. lost frames: the sequence hole is detected and the ticks are re-read from the terminal
+    sim.control.send(SimControl::DropTicks(25)).await.unwrap();
+    let v = wait_for(&h, "sequence hole detected and recovered", |v| {
+        v.tick.symbols.iter().any(|s| s.symbol == SIM_SYMBOL && s.stats.missing_by_seq >= 25 && s.stats.recovered >= 20)
+    })
+    .await;
+    assert!(v.logs.iter().any(|l| l.source == "tick" && l.text.contains("récupération demandée")));
+
+    // 3. the archive writes verified, compressed batches
+    wait_for(&h, "ticks archived", |v| v.tick.lab.stats.ticks >= 1_500).await;
+    must(&h, Command::TickLab { action: "verify".into() }).await;
+    let v = wait_for(&h, "archive verified", |v| v.tick.lab.last_verify.is_some()).await;
+    let rep = v.tick.lab.last_verify.clone().unwrap();
+    assert!(rep.failed.is_empty() && rep.ok >= 3, "{rep:?}");
+    assert!(v.tick.lab.stats.compression_ratio > 1.0);
+
+    // 4. tick backtest on the archive, walk-forward validated, trades learned (synthetic registry only)
+    let msg = must(
+        &h,
+        Command::RunTickBacktest(aegis_core::tickflow::TickBacktestRequest {
+            symbol: SIM_SYMBOL.into(),
+            from_ms: 0,
+            to_ms: 0,
+            strategies: vec![],
+            volume: 0.01,
+            latency_ms: 100,
+            folds: 3,
+            learn: true,
+            data_origin: "synthetic".into(),
+        }),
+    )
+    .await;
+    assert!(msg.contains("backtest tick"), "{msg}");
+    let v = wait_for(&h, "backtest published", |v| v.tick.last_backtest.is_some()).await;
+    let bt = v.tick.last_backtest.clone().unwrap();
+    assert!(bt["ticks"].as_u64().unwrap() >= 1_000);
+    assert!(bt["validation"]["verdict"].as_str().is_some_and(|s| !s.is_empty()));
+    let syn = v.tick.learning.iter().find(|r| r.data_origin == "synthetic").unwrap();
+    let learned = bt["metrics"]["trades"].as_u64().unwrap();
+    assert_eq!(syn.total_seen, learned, "every backtest trade became an experience");
+    let broker = v.tick.learning.iter().find(|r| r.data_origin == "broker").unwrap();
+    assert_eq!(broker.total_seen, 0, "synthetic data never feeds the broker models");
+
+    // 5. a research-stage tick strategy cannot be promoted without positive out-of-sample evidence
+    let refused = h.command(Command::SetTickStrategy { id: "micro_reversal".into(), enabled: None, stage: Some(StrategyStage::LiveApproved), params: None }).await;
+    assert!(refused.is_err());
+
+    // 6. restart: experiences and archive are found again
+    sim.control.send(SimControl::Disconnect).await.unwrap();
+    h.shutdown().await;
+    let h = start(cfg.clone()).await.unwrap();
+    let v = h.snapshot();
+    let syn = v.tick.learning.iter().find(|r| r.data_origin == "synthetic").unwrap();
+    assert_eq!(syn.in_memory as u64, learned.min(cfg.tick.learn.memory_capacity as u64));
+    let v = wait_for(&h, "archive index reloaded", |v| v.tick.lab.stats.batches >= 3).await;
+    assert!(v.tick.lab.stats.ticks >= 1_500);
+    h.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_validated_tick_strategy_trades_in_demo_without_waiting_for_a_candle_and_learns() {
+    let dir = temp_dir("tick-trade");
+    let mut cfg = config(&dir);
+    cfg.risk.min_net_expected_profit = 0.01;
+    cfg.risk.commission_per_lot_round_turn = 0.0;
+    cfg.tick.entry_min_interval_ms = 300;
+    // Tick stops are a few points wide: at 1 % risk the volume would breach the exposure limit
+    // (the Risk Guardian refuses it, rightly). A small risk per trade keeps the size reasonable.
+    cfg.risk.risk_per_trade_pct = 0.05;
+    // Evidence fixture: every tick strategy validated out of sample (simulator data only).
+    let store = Store::open(&dir.join("aegis.db")).await.unwrap();
+    for s in aegis_tick::default_tick_strategies() {
+        store
+            .upsert_strategy(&aegis_data::StrategyRow { strategy_id: s.id().into(), name: s.name().into(), stage: "demo".into(), enabled: true, config: s.params() })
+            .await
+            .unwrap();
+        let ev = aegis_core::view::EvidenceView { strategy_id: s.id().into(), symbol: SIM_SYMBOL.into(), timeframe: "TICK".into(), run_id: "fixture".into(), origin: DataOrigin::Synthetic, trades: 200, wins: 185, net: 50.0, win_probability: aegis_strategy::wilson_lower_bound(185, 200, 1.0) };
+        store.kv_set(&format!("tick_evidence:{}:{SIM_SYMBOL}", s.id()), &ev).await.unwrap();
+    }
+    store.close().await;
+    let h = start(cfg.clone()).await.unwrap();
+    let (psk, _) = resolve_shared_key(&cfg).unwrap();
+    let mut s = SimTerminalConfig::new(&h.bridge_addr.to_string(), &psk);
+    s.history = quiet_history(300);
+    // 30 s of quiet ticks, then a clean rally of 1 point every 100 ms (10 points/s).
+    let mut script: Vec<f64> = (0..300).map(|i| if i % 2 == 0 { 1.10000 } else { 1.10001 }).collect();
+    script.extend((1..=400).map(|i| 1.10001 + i as f64 * 0.00001));
+    s.feed = PriceFeed::Script(script);
+    s.spread_points = 2.0;
+    s.tick_interval_ms = 30;
+    s.sim_ms_per_tick = 100;
+    let sim = spawn(s);
+    wait_for(&h, "simulator connected", |v| v.connection.is_some() && v.account.is_some() && !v.specs.is_empty()).await;
+    must(&h, Command::SetMode { mode: Mode::DemoAuto, confirmation: String::new() }).await;
+    if std::env::var("AEGIS_DEBUG_TICK").is_ok() {
+        tokio::time::sleep(Duration::from_secs(12)).await;
+        let v = h.snapshot();
+        for t in &v.tick.symbols {
+            eprintln!("STATS {:?} CONN {:?}", t.stats, v.connection.as_ref().map(|c| (c.frames_in, c.frames_out)));
+            eprintln!("{} acc {} b{} s{} w{} feat {:?}", t.symbol, t.stats.accepted, t.buys, t.sells, t.waits, t.features.as_ref().map(|f| (f.spread_points, f.w(2000).velocity, f.w(2000).ticks)));
+            for d in t.decisions.iter().filter(|d| d.action != aegis_tick::DecisionAction::Wait).take(5) {
+                eprintln!("  {:?} {:?} {:?}", d.action, d.reasons, d.contradictions);
+            }
+            for d in t.decisions.iter().take(3) {
+                eprintln!("  W {:?} {:?}", d.reasons, d.contradictions);
+            }
+        }
+        for l in v.logs.iter().take(15) { eprintln!("[{}] {}", l.source, l.text); }
+        for d in v.decisions.iter().take(5) { eprintln!("DEC {} {} {:?}", d.reason, d.outcome, d.failures()); }
+        if sim.task.is_finished() { eprintln!("SIM EXIT {:?}", sim.task.await); return; }
+    }
+
+    let v = wait_for(&h, "approved tick decision", |v| v.decisions.iter().any(|d| d.reason.starts_with("[tick]") && d.outcome == "approved")).await;
+    let d = v.decisions.iter().find(|d| d.reason.starts_with("[tick]") && d.outcome == "approved").unwrap().clone();
+    assert_eq!(d.side, Side::Buy);
+    let prob = d.assessment.micro.as_ref().map(|m| m.probability_source.clone()).unwrap_or_default();
+    assert!(prob.contains("backtest hors échantillon"), "probability from tick evidence, not invented: {prob}");
+    assert!(d.engine_checks.iter().any(|c| c.name == "filtre_ia" && c.detail.contains("non applicable")));
+    let cid = d.cid.clone().expect("order sent");
+    // The order was sent within the rally, long before the M5 candle closes.
+    let t = v.tick.symbols.iter().find(|s| s.symbol == SIM_SYMBOL).unwrap();
+    assert!(t.buys >= 1);
+
+    let v = wait_for(&h, "tick trade closed", |v| v.journal.iter().any(|e| e.cid == cid && e.closed_ms.is_some())).await;
+    let j = v.journal.iter().find(|e| e.cid == cid).unwrap();
+    assert_eq!(j.entry_kind, "tick");
+    let v = wait_for(&h, "experience learned", |v| v.tick.learning.iter().any(|r| r.data_origin == "synthetic" && r.total_seen >= 1)).await;
+    assert!(v.logs.iter().any(|l| l.source == "learning" && l.text.contains("apprise")));
+    assert!(v.tick.learning.iter().find(|r| r.data_origin == "broker").is_none_or(|r| r.total_seen == 0));
+    sim.stop().await;
+    h.shutdown().await;
+}

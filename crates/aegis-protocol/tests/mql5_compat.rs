@@ -143,3 +143,24 @@ fn engine_instructions_carry_every_field_the_connector_reads() {
     // Everything the engine sends is flat, as the connector's reader requires.
     assert!(v.as_object().unwrap().values().all(|x| !x.is_object() && !x.is_array()));
 }
+
+#[test]
+fn protocol_1_3_rich_ticks_and_tick_recovery() {
+    let key = derive_session_key(PSK, "client-nonce-0001", "server-nonce-0001");
+    // Exactly what SendTick() in AegisConnector.mq5 1.30 produces.
+    let fields = r#""t":"tick","symbol":"XAUUSD","time":1799999999500,"bid":2400.12,"ask":2400.31,"last":0.00,"vol":0.00000000,"flags":6,"tseq":42,"rec":false"#;
+    let mut s = Session::new("sid-13".into(), key.clone(), 30_000);
+    let b = s.open(&mql5_frame(&key, 1, "sid-13", fields), NOW).unwrap().body;
+    assert!(matches!(b, Body::Tick { flags: 6, tseq: 42, rec: false, .. }));
+    let rec = r#""t":"tick","symbol":"XAUUSD","time":1799999999400,"bid":2400.10,"ask":2400.30,"last":0.00,"vol":0.00000000,"flags":2,"tseq":0,"rec":true"#;
+    let b = s.open(&mql5_frame(&key, 2, "sid-13", rec), NOW).unwrap().body;
+    assert!(matches!(b, Body::Tick { rec: true, .. }));
+    // A 1.2 connector sends only time/bid/ask: still accepted, the new fields are zero.
+    let old = r#""t":"tick","symbol":"EURUSD","time":1799999999500,"bid":1.10000,"ask":1.10010"#;
+    assert!(matches!(s.open(&mql5_frame(&key, 3, "sid-13", old), NOW).unwrap().body, Body::Tick { tseq: 0, flags: 0, rec: false, .. }));
+    // tick_req carries what HandleFrame() reads: symbol, from, to (integers).
+    let mut e = Session::new("sid-e".into(), key, 30_000);
+    let line = e.seal(Body::TickReq { symbol: "XAUUSD".into(), from: NOW - 2_000, to: NOW }, NOW).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&line[65..]).unwrap();
+    assert_eq!((v["t"].as_str(), v["symbol"].as_str(), v["from"].as_i64(), v["to"].as_i64()), (Some("tick_req"), Some("XAUUSD"), Some(NOW - 2_000), Some(NOW)));
+}

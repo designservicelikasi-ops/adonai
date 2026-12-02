@@ -49,7 +49,22 @@ pub enum Body {
         #[serde(default)]
         freeze_level: f64,
     },
-    Tick { symbol: String, time: TimestampMs, bid: f64, ask: f64 },
+    Tick {
+        symbol: String, time: TimestampMs, bid: f64, ask: f64,
+        /// Added in protocol 1.3 (MqlTick `last`, `volume_real`, `flags`); 0 when absent.
+        #[serde(default)]
+        last: f64,
+        #[serde(default)]
+        vol: f64,
+        #[serde(default)]
+        flags: u32,
+        /// Protocol 1.3: per-symbol tick number on this connection (1, 2, 3...), 0 = not numbered.
+        #[serde(default)]
+        tseq: u64,
+        /// Protocol 1.3: true when re-read with `CopyTicksRange` after a `tick_req`.
+        #[serde(default)]
+        rec: bool,
+    },
     Account {
         login: i64, server: String, currency: String, balance: f64, equity: f64, margin: f64,
         margin_free: f64, leverage: i64, trade_mode: AccountTradeMode, trade_allowed: bool,
@@ -98,6 +113,9 @@ pub enum Body {
         expires: TimestampMs, magic: i64,
     },
     HistoryReq { symbol: String, tf: String, count: u32 },
+    /// Protocol 1.3: ask the connector to re-send the ticks of `[from, to]` (engine UTC ms),
+    /// read with `CopyTicksRange`, flagged `rec`.
+    TickReq { symbol: String, from: TimestampMs, to: TimestampMs },
 }
 
 fn ok_symbol(s: &str) -> Result<(), String> {
@@ -147,6 +165,7 @@ impl Body {
             Body::Bar { .. } => "bar",
             Body::Order { .. } => "order",
             Body::HistoryReq { .. } => "history_req",
+            Body::TickReq { .. } => "tick_req",
         }
     }
 
@@ -173,9 +192,10 @@ impl Body {
                 non_negative("stops_level", &[*stops_level])?;
                 finite("swap", &[*swap_long, *swap_short])
             }
-            Body::Tick { symbol, time, bid, ask } => {
+            Body::Tick { symbol, time, bid, ask, last, vol, .. } => {
                 ok_symbol(symbol)?;
                 positive("bid/ask", &[*bid, *ask])?;
+                non_negative("last/vol", &[*last, *vol])?;
                 if ask < bid { return Err("ask < bid".into()); }
                 if *time <= 0 { return Err("tick time must be > 0".into()); }
                 Ok(())
@@ -252,6 +272,11 @@ impl Body {
                 ok_symbol(symbol)?;
                 if Timeframe::parse(tf).is_none() { return Err(format!("unknown timeframe `{tf}`")); }
                 if *count == 0 || *count > 100_000 { return Err("count out of range".into()); }
+                Ok(())
+            }
+            Body::TickReq { symbol, from, to } => {
+                ok_symbol(symbol)?;
+                if *from <= 0 || to < from || to - from > 86_400_000 { return Err("tick range invalid (max 24 h)".into()); }
                 Ok(())
             }
         }

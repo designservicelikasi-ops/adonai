@@ -10,6 +10,37 @@ use aegis_strategy::{window, OpenView, SignalIntent, StrategyAction, StrategySta
 use aegis_types::*;
 use serde_json::json;
 
+/// Where an entry proposal comes from.
+pub(crate) struct EntrySource {
+    pub strategy_id: String,
+    pub stage: StrategyStage,
+    pub regimes_ok: bool,
+    pub regime: Regime,
+    /// Set for tick decisions (AEGIS 3.0 tick-first pipeline).
+    pub tick: Option<TickEntry>,
+}
+
+/// What a tick decision brings to the common entry pipeline.
+pub(crate) struct TickEntry {
+    pub decision: aegis_tick::Decision,
+    /// Probability from the validated Fast Learning champion, or why there is none.
+    pub learned_probability: Result<f64, String>,
+    pub features: Vec<f64>,
+    pub context_alignment: f64,
+    pub news_state: String,
+    pub virtual_sl: bool,
+    pub emergency_sl_multiple: f64,
+}
+
+/// Summary returned by the entry pipeline.
+#[derive(Debug, Clone)]
+pub(crate) struct DecisionOutcome {
+    pub decision_id: String,
+    pub outcome: String,
+    pub failures: Vec<String>,
+    pub cid: Option<String>,
+}
+
 fn check(name: &str, passed: bool, detail: impl Into<String>) -> Check {
     Check { name: name.to_string(), passed, detail: detail.into() }
 }
@@ -91,14 +122,21 @@ impl Engine {
     }
 
     async fn handle_entry(&mut self, idx: usize, symbol: &str, tf: Timeframe, bar_ts: TimestampMs, intent: SignalIntent) {
+        let now = now_ms();
+        let regime = self.market.snapshot(symbol, now).map(|m| m.regime(tf)).unwrap_or(Regime::Unknown);
+        let s = &self.strategies[idx];
+        let src = EntrySource { strategy_id: s.strategy.meta().id.clone(), stage: s.stage, regimes_ok: s.strategy.meta().supports_regime(regime), regime, tick: None };
+        self.handle_entry_from(src, symbol, tf, bar_ts, intent).await;
+    }
+
+    /// The single entry pipeline, for candle strategies and tick strategies alike.
+    pub(crate) async fn handle_entry_from(&mut self, src: EntrySource, symbol: &str, tf: Timeframe, bar_ts: TimestampMs, intent: SignalIntent) -> DecisionOutcome {
         let started = std::time::Instant::now();
         let now = now_ms();
         let decision_id = new_id("dec");
-        let (strategy_id, stage, regimes_ok, regime) = {
-            let s = &self.strategies[idx];
-            let regime = self.market.snapshot(symbol, now).map(|m| m.regime(tf)).unwrap_or(Regime::Unknown);
-            (s.strategy.meta().id.clone(), s.stage, s.strategy.meta().supports_regime(regime), regime)
-        };
+        let EntrySource { strategy_id, stage, regimes_ok, regime, tick } = src;
+        let is_tick = tick.is_some();
+        let evidence_tf = if is_tick { "TICK" } else { tf.as_str() };
         let terminal = self.terminal();
         let spec = self.specs.get(symbol).cloned();
         let last = self.market.last_tick(symbol);
@@ -107,6 +145,7 @@ impl Engine {
         // ---- initial stop: strategy / structural / volatility (the risk engine re-sizes the volume).
         let mut intent = intent;
         let stop_plan = match (&spec, &last) {
+            _ if is_tick => None,
             (Some(s), Some((t, _))) => {
                 let bars = self.market.candles(symbol, tf);
                 let entry = if intent.side == Side::Buy { t.ask } else { t.bid };
@@ -151,6 +190,7 @@ impl Engine {
 
         // AI filter: only a validated model may veto; an unvalidated one is ignored.
         match &self.model {
+            _ if is_tick => checks.push(check("filtre_ia", true, "filtre des bougies non applicable à une décision tick")),
             Some(l) if l.artifact.symbol == symbol && l.artifact.timeframe == tf.as_str() => {
                 match (l.gate.passed, l.monitor.last_prediction) {
                     (true, Some((ts, p))) if ts == bar_ts => {
@@ -165,7 +205,7 @@ impl Engine {
         }
 
         // ---- win probability from out-of-sample evidence
-        let (win_probability, probability_source) = match self.evidence.get(&evidence_key(&strategy_id, symbol, tf.as_str())) {
+        let (win_probability, probability_source) = match self.evidence.get(&evidence_key(&strategy_id, symbol, evidence_tf)) {
             Some(ev) => {
                 let usable = ev.origin == DataOrigin::Broker || terminal == Some(TerminalKind::Simulator);
                 match (usable, ev.win_probability) {
@@ -184,7 +224,14 @@ impl Engine {
         };
 
         // ---- P(TP before SL) from the scenario model; the most prudent validated source wins.
-        let (scenario_p, scenario_src) = self.scenario_probability(symbol, tf, intent.side, intent.tp_distance, intent.sl_distance);
+        let (scenario_p, scenario_src) = match &tick {
+            // Tick decisions: the validated Fast Learning champion plays the role of the scenario model.
+            Some(t) => match &t.learned_probability {
+                Ok(p) => (Some(*p), format!("Fast Learning (champion validé hors échantillon): {:.3}", p)),
+                Err(why) => (None, format!("Fast Learning: {why}")),
+            },
+            None => self.scenario_probability(symbol, tf, intent.side, intent.tp_distance, intent.sl_distance),
+        };
         let (mut win_probability, mut probability_source) = match (win_probability, scenario_p) {
             (Some(a), Some(b)) if b < a => (Some(b), format!("{scenario_src} (plus prudent que: {probability_source})")),
             (Some(a), Some(_)) => (Some(a), format!("{probability_source} (plus prudent que: {scenario_src})")),
@@ -199,7 +246,7 @@ impl Engine {
         let mut requested_volume = None;
         let mut probability_raw = None;
         let mut brain_view = None;
-        if self.cfg.brain.applies_to(symbol) {
+        if !is_tick && self.cfg.brain.applies_to(symbol) {
             let (b, view) = self.brain_decide(&strategy_id, symbol, tf, intent.side, intent.sl_distance, intent.tp_distance, now);
             checks.push(check("cerveau", b.passed, b.detail));
             sl_distance = b.sl_distance;
@@ -241,10 +288,16 @@ impl Engine {
         }
 
         // ---- levels from the real quote
+        // Virtual stop mode (tick decisions): the tight stop is managed by the exit intelligence,
+        // the broker keeps a wider emergency stop, so the position is never without a limit.
+        let broker_sl_distance = match &tick {
+            Some(t) if t.virtual_sl => sl_distance * t.emergency_sl_multiple,
+            _ => sl_distance,
+        };
         let (entry, sl, tp) = match (&spec, &last) {
             (Some(s), Some((t, _))) => {
                 let e = if intent.side == Side::Buy { t.ask } else { t.bid };
-                (e, s.round_price(e - sign * sl_distance), s.round_price(e + sign * tp_distance))
+                (e, s.round_price(e - sign * broker_sl_distance), s.round_price(e + sign * tp_distance))
             }
             _ => (0.0, 0.0, 0.0),
         };
@@ -328,7 +381,7 @@ impl Engine {
             strategy_id: strategy_id.clone(),
             side: intent.side,
             mode: format!("{:?}", self.mode),
-            signal: json!({ "timeframe": tf.as_str(), "bar": bar_ts, "reason": intent.reason, "evidence": intent.evidence, "regime": regime.as_str(), "entry": entry, "sl": sl, "tp": tp, "stop": stop_plan }),
+            signal: json!({ "timeframe": evidence_tf, "tick": tick.as_ref().map(|t| &t.decision), "bar": bar_ts, "reason": intent.reason, "evidence": intent.evidence, "regime": regime.as_str(), "entry": entry, "sl": sl, "tp": tp, "stop": stop_plan }),
             outcome: outcome.to_string(),
             verdict: Some(json!({ "engine_checks": dv.engine_checks, "risk": dv.assessment })),
         };
@@ -362,7 +415,7 @@ impl Engine {
                             seed.probability_raw = probability_raw;
                             seed.brain = brain_view.is_some();
                             seed.regime_detail = regime_detail.kind.as_str().to_string();
-                            seed.entry_kind = recovery.kind.as_str().to_string();
+                            seed.entry_kind = if is_tick { "tick".to_string() } else { recovery.kind.as_str().to_string() };
                             seed.related_ticket = recovery.kind.related();
                             seed.stop_role = stop_plan.as_ref().map(|p| serde_json::to_value(p.role).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default()).unwrap_or_default();
                             self.journal_seeds.insert(cid.clone(), seed);
@@ -377,6 +430,9 @@ impl Engine {
                                 intent.side, symbol, auth.volume
                             ));
                             self.permission_event("action", "engine", Some(&permission), format!("entrée {} {symbol} {} lot(s), ordre {cid}, décision {decision_id}", intent.side, auth.volume)).await;
+                            if let Some(t) = &tick {
+                                self.tick_note_entry(&cid, t, sl_distance, spec.as_ref().map(|s| s.point).unwrap_or(0.0));
+                            }
                             dv.cid = Some(cid);
                         }
                         Err(why) => {
@@ -406,12 +462,16 @@ impl Engine {
         if let Some(view) = brain_view {
             self.brain_record(view, &decision_id, dv.outcome == "approved");
         }
-        self.shadow_decision(&dv);
+        let result = DecisionOutcome { decision_id: decision_id.clone(), outcome: dv.outcome.clone(), failures: dv.failures(), cid: dv.cid.clone() };
+        if !is_tick {
+            self.shadow_decision(&dv);
+        }
         self.decisions.push_back(dv);
         while self.decisions.len() > 300 {
             self.decisions.pop_front();
         }
         self.cache.dirty = true;
+        result
     }
 
     /// Close a position (fully or partially). Refused in MONITOR mode.

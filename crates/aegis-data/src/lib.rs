@@ -114,6 +114,68 @@ impl Store {
         self.pool.close().await;
     }
 
+    // ---------------------------------------------------------- AEGIS 3.0
+
+    /// Store one learning experience. Returns false when it was already stored.
+    pub async fn insert_experience(&self, id: &str, ts_ms: i64, symbol: &str, strategy_id: &str, origin: &str, data_origin: &str, net: f64, payload: &serde_json::Value) -> DataResult<bool> {
+        let r = sqlx::query("INSERT OR IGNORE INTO experiences (id, ts_ms, symbol, strategy_id, origin, data_origin, net, payload) VALUES (?,?,?,?,?,?,?,?)")
+            .bind(id)
+            .bind(ts_ms)
+            .bind(symbol)
+            .bind(strategy_id)
+            .bind(origin)
+            .bind(data_origin)
+            .bind(net)
+            .bind(payload.to_string())
+            .execute(&self.pool)
+            .await?;
+        Ok(r.rows_affected() == 1)
+    }
+
+    /// The `limit` most recent experiences of one data origin, oldest first.
+    pub async fn load_experiences(&self, data_origin: &str, limit: i64) -> DataResult<Vec<serde_json::Value>> {
+        let rows: Vec<String> = sqlx::query_scalar("SELECT payload FROM (SELECT payload, ts_ms, id FROM experiences WHERE data_origin = ? ORDER BY ts_ms DESC, id DESC LIMIT ?) ORDER BY ts_ms ASC, id ASC")
+            .bind(data_origin)
+            .bind(limit)
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(rows.into_iter().filter_map(|r| serde_json::from_str(&r).ok()).collect())
+    }
+
+    pub async fn count_experiences(&self) -> DataResult<Vec<(String, i64)>> {
+        Ok(sqlx::query_as("SELECT data_origin, COUNT(*) FROM experiences GROUP BY data_origin").fetch_all(&self.pool).await?)
+    }
+
+    /// Store or update a news item (same id = same article).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn upsert_news_item(&self, id: &str, cluster_id: &str, published_ms: i64, collected_ms: i64, source: &str, category: &str, importance: f64, payload: &serde_json::Value) -> DataResult<()> {
+        sqlx::query(
+            "INSERT INTO news_items (id, cluster_id, published_ms, collected_ms, source, category, importance, payload) VALUES (?,?,?,?,?,?,?,?)
+             ON CONFLICT(id) DO UPDATE SET cluster_id = excluded.cluster_id, category = excluded.category, importance = excluded.importance, payload = excluded.payload",
+        )
+        .bind(id)
+        .bind(cluster_id)
+        .bind(published_ms)
+        .bind(collected_ms)
+        .bind(source)
+        .bind(category)
+        .bind(importance)
+        .bind(payload.to_string())
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// News items published since `since_ms`, newest first.
+    pub async fn news_items_since(&self, since_ms: i64, limit: i64) -> DataResult<Vec<serde_json::Value>> {
+        let rows: Vec<String> = sqlx::query_scalar("SELECT payload FROM news_items WHERE published_ms >= ? ORDER BY published_ms DESC LIMIT ?")
+            .bind(since_ms)
+            .bind(limit)
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(rows.into_iter().filter_map(|r| serde_json::from_str(&r).ok()).collect())
+    }
+
     /// Liveness probe used by the supervisor. It WRITES, because a database that can
     /// be read but not written cannot record decisions and must count as down.
     pub async fn ping(&self) -> DataResult<()> {

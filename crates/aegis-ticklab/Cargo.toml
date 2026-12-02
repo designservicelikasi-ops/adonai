@@ -1,0 +1,18 @@
+[package]
+name = "aegis-ticklab"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "AEGIS Tick Data Lab: compressed, hash-verified tick batches on disk, reconstruction, integrity checks and retention."
+
+[dependencies]
+aegis-types.workspace = true
+aegis-tick.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+hex.workspace = true
+flate2 = "1"
+
+[dev-dependencies]
+tempfile = "3"

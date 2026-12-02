@@ -181,7 +181,8 @@ impl TickSequencer {
             return SeqOutcome::Duplicate;
         }
         // Sequence holes: the connector numbers ticks per symbol, starting at 1 on each connection.
-        if t.seq > 0 && t.source == TickSource::Live {
+        let streamed = matches!(t.source, TickSource::Live | TickSource::Simulated);
+        if t.seq > 0 && streamed {
             if self.last_seq > 0 && t.seq > self.last_seq + 1 {
                 let missing = t.seq - self.last_seq - 1;
                 self.stats.missing_by_seq += missing;
@@ -206,7 +207,7 @@ impl TickSequencer {
             return SeqOutcome::Accepted(t);
         };
         if t.ts_ms < prev.ts_ms {
-            if prev.ts_ms - t.ts_ms > self.cfg.reorder_tolerance_ms && t.source == TickSource::Live {
+            if prev.ts_ms - t.ts_ms > self.cfg.reorder_tolerance_ms && streamed {
                 return self.reject(&format!("tick antérieur au flux de {} ms", prev.ts_ms - t.ts_ms));
             }
             self.remember(&t);
@@ -259,7 +260,7 @@ impl TickSequencer {
         while self.recent_spreads.len() > 200 {
             self.recent_spreads.pop_front();
         }
-        if t.source == TickSource::Live {
+        if matches!(t.source, TickSource::Live | TickSource::Simulated) {
             self.recent_delays.push_back(t.delay_ms());
             while self.recent_delays.len() > 200 {
                 self.recent_delays.pop_front();

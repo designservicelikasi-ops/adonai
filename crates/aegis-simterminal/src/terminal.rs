@@ -74,6 +74,9 @@ pub enum SimControl {
     ReplayLastFrame,
     /// Remove the stop-loss of every position (stop dropped by the broker or by hand in MT5).
     StripStops,
+    /// Number the next `n` ticks but do not send them (lost frames): the engine must
+    /// notice the sequence hole and recover them with a `tick_req`.
+    DropTicks(u32),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -181,6 +184,9 @@ async fn run(cfg: SimTerminalConfig, mut control: mpsc::Receiver<SimControl>) ->
     let mut last_frame = String::new();
     let mut paused = false;
     let mut ticks = 0u64;
+    let mut drop_ticks = 0u32;
+    // Ticks produced on this connection (time, bid, ask), to answer `tick_req` like CopyTicksRange.
+    let mut tick_history: std::collections::VecDeque<(i64, f64, f64)> = std::collections::VecDeque::new();
 
     macro_rules! send {
         ($body:expr) => {{
@@ -226,8 +232,16 @@ async fn run(cfg: SimTerminalConfig, mut control: mpsc::Receiver<SimControl>) ->
                 let ask = bid + spread;
                 sim_time += cfg.sim_ms_per_tick;
                 let deals = broker.on_price(SIM_SYMBOL, bid, ask, sim_time);
-                send!(Body::Tick { symbol: SIM_SYMBOL.into(), time: sim_time, bid, ask });
                 ticks += 1;
+                tick_history.push_back((sim_time, bid, ask));
+                while tick_history.len() > 20_000 {
+                    tick_history.pop_front();
+                }
+                if drop_ticks > 0 {
+                    drop_ticks -= 1;
+                } else {
+                    send!(Body::Tick { symbol: SIM_SYMBOL.into(), time: sim_time, bid, ask, last: 0.0, vol: 0.0, flags: 6, tseq: ticks, rec: false });
+                }
                 for d in &deals {
                     send!(Body::from_deal(d));
                 }
@@ -242,6 +256,7 @@ async fn run(cfg: SimTerminalConfig, mut control: mpsc::Receiver<SimControl>) ->
                 match cmd {
                     Some(SimControl::Fault(f)) => broker.fault = f,
                     Some(SimControl::PauseTicks(p)) => paused = p,
+                    Some(SimControl::DropTicks(n)) => drop_ticks = n,
                     Some(SimControl::StripStops) => {
                         broker.strip_stops();
                         send_state!();
@@ -294,6 +309,12 @@ async fn run(cfg: SimTerminalConfig, mut control: mpsc::Receiver<SimControl>) ->
                                 symbol: symbol.clone(), tf: tf.clone(), time: c.open_ts, open: c.open, high: c.high, low: c.low,
                                 close: c.close, volume: c.tick_volume, spread: c.spread_points, last: i + 1 == slice.len(),
                             });
+                        }
+                    }
+                    Body::TickReq { symbol, from, to } if symbol == SIM_SYMBOL => {
+                        let found: Vec<(i64, f64, f64)> = tick_history.iter().filter(|(t, _, _)| *t >= from && *t <= to).copied().collect();
+                        for (time, bid, ask) in found {
+                            send!(Body::Tick { symbol: symbol.clone(), time, bid, ask, last: 0.0, vol: 0.0, flags: 6, tseq: 0, rec: true });
                         }
                     }
                     Body::Bye { reason } => return SimExit::Disconnected(format!("engine said bye: {reason}")),

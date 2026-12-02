@@ -123,7 +123,7 @@ async fn connection(
                             Body::Heartbeat {} => {}
                             Body::Bye { reason } => break (format!("le terminal s'est déconnecté: {reason}"), false),
                             // Engine-only messages are not accepted from a terminal.
-                            Body::Order { .. } | Body::HistoryReq { .. } | Body::Welcome { .. } | Body::Hello { .. } => {
+                            Body::Order { .. } | Body::HistoryReq { .. } | Body::TickReq { .. } | Body::Welcome { .. } | Body::Hello { .. } => {
                                 let _ = send(&mut session, &mut wr, Body::Error { code: "unexpected".into(), msg: "message not allowed in this direction".into() }).await;
                                 break ("message interdit dans ce sens".to_string(), true);
                             }

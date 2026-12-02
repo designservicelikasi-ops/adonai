@@ -44,7 +44,8 @@ impl Engine {
 
     pub(crate) async fn manage_positions(&mut self, symbol: &str, tf: Timeframe) {
         let magic = self.cfg.execution.magic;
-        let mine: Vec<Position> = self.positions.iter().filter(|p| p.symbol == symbol && p.magic == magic).cloned().collect();
+        // Tick-strategy positions are managed tick by tick by the exit intelligence.
+        let mine: Vec<Position> = self.positions.iter().filter(|p| p.symbol == symbol && p.magic == magic && !self.tick_owns(p.ticket)).cloned().collect();
         if mine.is_empty() {
             return;
         }
