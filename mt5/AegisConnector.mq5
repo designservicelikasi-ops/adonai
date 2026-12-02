@@ -5,12 +5,12 @@
 //| executes ONLY authenticated, unexpired, non-duplicated            |
 //| instructions. It never decides to trade by itself.                |
 //|                                                                  |
-//| STATUS: NOT COMPILED / NOT VERIFIED on the development machine    |
-//| (no MetaEditor). Compile in MetaEditor, run AegisSelfTest, then   |
-//| validate on a DEMO account before anything else.                  |
+//| Protocol 1.3 (AEGIS 3.0): every tick is read with CopyTicks and   |
+//| numbered; lost ranges are re-read with CopyTicksRange.            |
+//| Compiled by the CI (MetaEditor); validate on a DEMO account first.|
 //+------------------------------------------------------------------+
 #property copyright "AEGIS"
-#property version   "1.20"
+#property version   "1.30"
 #property strict
 #property description "AEGIS connector: authenticated bridge to the AEGIS risk engine."
 
@@ -49,6 +49,9 @@ long   g_server_offset_ms = 0;
 //--- market state
 string g_symbols[];
 long   g_last_tick_msc[];
+long   g_tick_seq[];          // protocol 1.3: per-symbol tick number on this connection
+ulong  g_ticks_sent = 0;
+ulong  g_ticks_recovered = 0;
 
 //--- idempotency: instructions already handled in this run
 string g_done_cid[];
@@ -95,6 +98,7 @@ int OnInit()
    string list = (StringLen(InpSymbols) > 0 ? InpSymbols : _Symbol);
    int n = StringSplit(list, ',', g_symbols);
    ArrayResize(g_last_tick_msc, n);
+   ArrayResize(g_tick_seq, n);
    for(int i = 0; i < n; i++)
      {
       StringTrimLeft(g_symbols[i]);
@@ -105,6 +109,7 @@ int OnInit()
          return INIT_PARAMETERS_INCORRECT;
         }
       g_last_tick_msc[i] = 0;
+      g_tick_seq[i] = 0;
      }
    UpdateServerOffset();
    EventSetMillisecondTimer(MathMax(50, InpTimerMs));
@@ -218,7 +223,7 @@ bool Connect()
    string hello = JStr("t", "hello") + "," + JStr("nonce", nonce) + "," + JStr("terminal", "mt5") + "," +
                   JInt("login", AccountInfoInteger(ACCOUNT_LOGIN)) + "," + JStr("server", AccountInfoString(ACCOUNT_SERVER)) + "," +
                   JStr("trade_mode", TradeModeName()) + "," +
-                  JStr("build", "AegisConnector 1.20 / MT5 build " + IntegerToString(TerminalInfoInteger(TERMINAL_BUILD)));
+                  JStr("build", "AegisConnector 1.30 / MT5 build " + IntegerToString(TerminalInfoInteger(TERMINAL_BUILD)));
    if(!SendRaw(AegisSealFrame(g_psk, "hello-" + nonce, NowMs(), 0, "", hello)))
       return false;
 
@@ -246,6 +251,8 @@ bool Connect()
    g_seq_in = 0;
    g_seq_out = 0;
    g_session = true;
+   for(int k = 0; k < ArraySize(g_tick_seq); k++)
+      g_tick_seq[k] = 0;   // numbering restarts at 1 on every connection
    g_last_rx_ms = GetTickCount64();
    g_snapshot_dirty = true;
    Print("AEGIS: session established");
@@ -357,19 +364,94 @@ void SendSnapshot()
    g_snapshot_dirty = false;
   }
 
+//--- protocol 1.3: one tick frame (time converted to UTC)
+bool SendTick(const string symbol, const MqlTick &t, const int digits, const long tseq, const bool recovered)
+  {
+   return SendBody(JStr("t", "tick") + "," + JStr("symbol", symbol) + "," + JInt("time", t.time_msc - g_server_offset_ms) + "," +
+                   JNum("bid", t.bid, digits) + "," + JNum("ask", t.ask, digits) + "," + JNum("last", t.last, digits) + "," +
+                   JNum("vol", t.volume_real, 8) + "," + JInt("flags", (long)t.flags) + "," + JInt("tseq", tseq) + "," + JBool("rec", recovered));
+  }
+
+// Every tick since the last one sent, read with CopyTicks: MQL5 may coalesce NewTick
+// events and the timer polls, so reading the terminal's tick history is the only way
+// not to lose ticks. CopyTicks(from = last sent millisecond) returns again the ticks of
+// that millisecond already sent: their count is remembered and they are skipped.
+int g_sent_at_last_ms[];
+
 void SendTicks()
   {
-   MqlTick tick;
+   if(ArraySize(g_sent_at_last_ms) != ArraySize(g_symbols))
+     {
+      ArrayResize(g_sent_at_last_ms, ArraySize(g_symbols));
+      ArrayInitialize(g_sent_at_last_ms, 0);
+     }
    for(int i = 0; i < ArraySize(g_symbols); i++)
      {
-      if(!SymbolInfoTick(g_symbols[i], tick))
-         continue;
-      if(tick.time_msc == g_last_tick_msc[i] || tick.bid <= 0 || tick.ask < tick.bid)
-         continue;
-      g_last_tick_msc[i] = tick.time_msc;
       int digits = (int)SymbolInfoInteger(g_symbols[i], SYMBOL_DIGITS);
-      SendBody(JStr("t", "tick") + "," + JStr("symbol", g_symbols[i]) + "," + JInt("time", tick.time_msc - g_server_offset_ms) + "," +
-               JNum("bid", tick.bid, digits) + "," + JNum("ask", tick.ask, digits));
+      MqlTick ticks[];
+      int got;
+      if(g_last_tick_msc[i] == 0)
+        {
+         MqlTick one;
+         if(!SymbolInfoTick(g_symbols[i], one) || one.bid <= 0 || one.ask < one.bid)
+            continue;
+         ArrayResize(ticks, 1);
+         ticks[0] = one;
+         got = 1;
+        }
+      else
+         got = CopyTicks(g_symbols[i], ticks, COPY_TICKS_ALL, (ulong)g_last_tick_msc[i], 2000);
+      int skip = (g_last_tick_msc[i] == 0 ? 0 : g_sent_at_last_ms[i]);
+      for(int k = 0; k < got; k++)
+        {
+         if(ticks[k].time_msc < g_last_tick_msc[i])
+            continue;
+         if(ticks[k].time_msc == g_last_tick_msc[i] && skip > 0)
+           {
+            skip--;
+            continue;
+           }
+         if(ticks[k].bid <= 0 || ticks[k].ask < ticks[k].bid)
+            continue;
+         g_tick_seq[i]++;
+         if(!SendTick(g_symbols[i], ticks[k], digits, g_tick_seq[i], false))
+            return;
+         if(ticks[k].time_msc == g_last_tick_msc[i])
+            g_sent_at_last_ms[i]++;
+         else
+           {
+            g_last_tick_msc[i] = ticks[k].time_msc;
+            g_sent_at_last_ms[i] = 1;
+           }
+         g_ticks_sent++;
+        }
+     }
+  }
+
+// tick_req: re-send [from, to] (engine UTC ms) with CopyTicksRange, flagged "rec".
+void SendTickRange(const string symbol, const long from_utc, const long to_utc)
+  {
+   bool known = false;
+   for(int i = 0; i < ArraySize(g_symbols); i++)
+      if(g_symbols[i] == symbol)
+         known = true;
+   if(!known || to_utc < from_utc || to_utc - from_utc > 86400000)
+      return;
+   MqlTick ticks[];
+   int got = CopyTicksRange(symbol, ticks, COPY_TICKS_ALL, (ulong)(from_utc + g_server_offset_ms), (ulong)(to_utc + g_server_offset_ms));
+   if(got < 0)
+     {
+      SendBody(JStr("t", "error") + "," + JStr("code", "tick_range") + "," + JStr("msg", "CopyTicksRange failed, error " + IntegerToString(GetLastError())));
+      return;
+     }
+   int digits = (int)SymbolInfoInteger(symbol, SYMBOL_DIGITS);
+   for(int k = 0; k < got; k++)
+     {
+      if(ticks[k].bid <= 0 || ticks[k].ask < ticks[k].bid)
+         continue;
+      if(!SendTick(symbol, ticks[k], digits, 0, true))
+         return;
+      g_ticks_recovered++;
      }
   }
 
@@ -684,6 +766,13 @@ void HandleFrame(const string line)
       if(AegisJsonString(json, "symbol", symbol) && AegisJsonString(json, "tf", tf) && AegisJsonLong(json, "count", count))
          SendHistory(symbol, tf, (int)MathMin(count, 5000));
      }
+   else if(type == "tick_req")
+     {
+      string symbol;
+      long from = 0, to = 0;
+      if(AegisJsonString(json, "symbol", symbol) && AegisJsonLong(json, "from", from) && AegisJsonLong(json, "to", to))
+         SendTickRange(symbol, from, to);
+     }
    else if(type == "error")
      {
       string msg;
@@ -776,7 +865,14 @@ void OnTimer()
      }
   }
 
-void OnTick() { /* everything is driven by the timer */ }
+// A NewTick event (possibly coalesced by the terminal) triggers an immediate read of every
+// new tick; the timer does the same as a safety net. Nothing is lost either way: SendTicks
+// always reads from the last tick sent.
+void OnTick()
+  {
+   if(g_session)
+      SendTicks();
+  }
 
 //+------------------------------------------------------------------+
 //| Broker events: closing deals and balance operations              |
