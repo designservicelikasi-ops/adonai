@@ -1,0 +1,11 @@
+[package]
+name = "aegis-tick"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "AEGIS tick-first intelligence: tick sequencing, multi-window microstructure features, tick strategies, fusion, exit intelligence, tick backtesting and fast learning."
+
+[dependencies]
+aegis-types.workspace = true
+serde.workspace = true
+serde_json.workspace = true

@@ -226,6 +226,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "aegis-tick"
+version = "0.3.0"
+dependencies = [
+ "aegis-types",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "aegis-types"
 version = "0.3.0"
 dependencies = [
