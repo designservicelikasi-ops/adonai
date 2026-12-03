@@ -104,11 +104,27 @@ complètes consécutives entièrement vertes sous Windows et Linux (47084152060,
 et `.deb` installés et désinstallés, moteurs `ok 3.0.0`, connecteur 0 erreur. Livrables conservés
 dans `RELEASES/archive-3.0.0/`.
 
-## E. NON VÉRIFIÉ
+## E. MT5 macOS / Wine — essai DÉMO en cours (2026-12-03)
+
+Observé sur le Mac de l'utilisateur (un succès ici ne vaut pas validation sous Windows) :
+
+| Étape | Résultat | Preuve |
+|---|---|---|
+| MT5 installé | **OK** : MetaTrader 5 x64 build 6275, Wine 11.7, Darwin 27.2 | journal `logs/20261203.log` du terminal |
+| 1. Compte démo | **OK** : MetaQuotes-Demo, compte démo, **hedging** ; trading activé | même journal, 14:13:02 |
+| Dossier de données | `C:\Program Files\MetaTrader 5` dans le préfixe `~/Library/Application Support/net.metaquotes.wine.metatrader5` (pas sous `AppData`) | journal du terminal |
+| 2a. Compilation dans le vrai MetaEditor (build 6275, sous Wine) | **OK** : `AegisSelfTest` et `AegisConnector` 1.30 — 0 erreur, 0 avertissement | `MQL5/Experts/AEGIS/*.log` ; `metaeditor64.exe /portable /compile:` (chemin **relatif** obligatoire : un chemin absolu avec espaces ne produit rien) |
+| 4. Moteur 3.0.1 | **OK** (depuis les sources, `main`) en MONITOR sur `127.0.0.1:7880`, API 7881 | `data-demo-mac/console.log` |
+| 2b, 3, 5–14, essai du stop 3.0.1 | **À FAIRE** (manipulations dans la fenêtre MT5) | `PROJECT_STATUS.md` « PROCHAINE SÉANCE » |
+
+Constat : l'application installée dans `/Applications` est encore la **3.0.0** (moteur sur 7878) ;
+elle n'a pas été remplacée. L'essai utilise donc le moteur 3.0.1 sur le port **7880**.
+
+## E bis. NON VÉRIFIÉ
 
 | Élément | Raison | Procédure |
 |---|---|---|
-| Connecteur 1.30 dans un vrai terminal ; scénario DÉMO en 20 étapes | aucun MetaTrader 5 ni compte démo sur la machine de développement | `docs/MT5_GUIDE.md` |
+| Connecteur 1.30 attaché à un graphique ; scénario DÉMO en 14 étapes | en cours sur Mac (voir § E) ; Windows pas encore essayé | `docs/MT5_GUIDE.md` |
 | Stratégies tick et modèles sur données réelles | aucune donnée tick réelle collectée | collecter, backtester (`docs/BACKTEST_GUIDE.md`) |
 | GDELT, Trading Economics, FMP en réel | limite de fréquence ; aucune clé | `docs/NEWS_SETUP.md` |
 | Fenêtre native du desktop 3.0, raccourcis au clavier natif | contrôle fait dans Chrome (aperçu) | ouvrir l'application installée |

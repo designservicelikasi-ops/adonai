@@ -5,6 +5,14 @@
 L'utilisateur va télécharger MT5. **Reprendre ici** : premier essai réel du connecteur, sur un
 compte **DÉMO uniquement** (jamais un compte réel ; `InpAllowRealAccount` reste à `false`).
 
+**État au 2026-12-03 14:22 (constaté)** : MT5 build 6275 installé (Wine 11.7) ; compte démo
+MetaQuotes-Demo **hedging** ouvert ; fichiers copiés dans
+`…/drive_c/Program Files/MetaTrader 5/MQL5/Experts/AEGIS/` et **compilés 0 erreur** par MetaEditor ;
+moteur **3.0.1** lancé depuis les sources sur **127.0.0.1:7880** (config locale
+`config/aegis-demo-mac.toml`, données `data-demo-mac/`, clé `data-demo-mac/shared.key`) parce que
+l'AEGIS de `/Applications` est encore la 3.0.0 (port 7878). **Reprendre à l'étape 2b** : lancer
+`AegisSelfTest` dans MT5, puis étapes 3, 5 (port **7880**), 6, 7.
+
 **Premier essai : sur le Mac de l'utilisateur** (décidé le 2026-12-03), le PC Windows ensuite.
 Sur macOS, MT5 tourne dans une couche Wine fournie par MetaQuotes : le connecteur reste un EA
 Windows, le moteur et AEGIS Desktop sont les versions macOS.

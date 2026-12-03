@@ -19,3 +19,5 @@ research/out/
 
 # macOS metadata on non-HFS volumes
 ._*
+config/aegis-demo-mac.toml
+data-demo-mac/
