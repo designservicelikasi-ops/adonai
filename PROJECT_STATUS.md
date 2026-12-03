@@ -11,8 +11,9 @@ renvoyé en double, ce qu'un vrai broker MT5 refuse). CI **47086498732** entièr
 Windows et Linux : 349 + 349 tests, **tous** les installateurs réellement installés, moteur
 installé lancé, désinstallation vérifiée ; connecteur MQL5 1.30 : 0 erreur. macOS construit et
 vérifié en local (GitHub refuse le runner macOS). `v3.0.0` reste publiée ; ses livrables sont
-dans `RELEASES/archive-3.0.0/`. `main` reste la 0.3.0 : **fusion laissée à la décision de
-l'utilisateur.**
+dans `RELEASES/archive-3.0.0/`. **`aegis-3.0` fusionnée dans `main` le 2026-12-03** à la demande
+de l'utilisateur (avance rapide 1fcd197 → f3e6f72, aucun conflit) ; retour arrière possible :
+étiquette `restore-before-aegis-3.0` (poussée sur GitHub). CI de `main` après fusion : **47096962824 entièrement verte** (Windows, Linux, installateurs, connecteur).
 
 CI stabilisée (3 exécutions complètes vertes d'affilée) ; causes des échecs et preuves :
 `TEST_REPORT.md` § D.
@@ -22,7 +23,7 @@ CI stabilisée (3 exécutions complètes vertes d'affilée) ; causes des échecs
 **Reprendre :**
 ```sh
 cd /Volumes/HIKSEMI/adonai3/adonai/aegis && . "$HOME/.cargo/env"
-git config core.filemode false && git checkout aegis-3.0 && git pull
+git config core.filemode false && git checkout main && git pull
 ./scripts/test.sh                       # 349 réussis attendus
 cd desktop && npm run build
 ```
@@ -34,9 +35,7 @@ cd desktop && npm run build
 2. **Données réelles** : laisser l'archive se remplir (ou *Tick Data Lab* → Récupérer 168 h),
    backtest tick sur ticks du broker, promotion en Démo seulement des stratégies validées.
 3. Clés d'actualités facultatives (`AEGIS_TRADINGECONOMICS_KEY`, `AEGIS_FMP_KEY`).
-4. Fusionner `aegis-3.0` dans `main` quand l'utilisateur le décide (la branche est à jour et
-   testée ; `main` reste la 0.3.0).
-5. Job macOS de la CI toujours refusé par GitHub pour ce compte (décision de l'utilisateur).
+4. Job macOS de la CI toujours refusé par GitHub pour ce compte (décision de l'utilisateur).
 
 ## RAPPORT FINAL 3.0.0 (2026-12-02) — directive « AEGIS 3.0 »
 
