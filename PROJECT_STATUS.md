@@ -1,5 +1,43 @@
 # AEGIS — État du projet et rapport de livraison
 
+## ARRÊT EN COURS DE PUBLICATION 3.0.2 — reprendre ici (note du 2026-12-03 22:35)
+
+Arrêté à la demande de l'utilisateur pendant la publication GitHub. **Où on en est :**
+
+- Code 3.0.2 terminé, commit `9c6c53d` **poussé** sur `main` ; étiquette **`v3.0.2` poussée**.
+- CI de `main` **47189838325** : verte (358 + 358 tests Linux/Windows, installateurs installés
+  et désinstallés, moteurs `ok 3.0.2`, connecteur 0 erreur ; macOS annulé par GitHub).
+- CI de l'étiquette **47193869100** : verte après relance des tests Linux. Premier passage :
+  `a_position_that_loses_its_stop_at_the_broker_is_protected_again` en échec sur Linux
+  (position déjà fermée avant le retrait du stop : course de timing d'un test existant, non
+  modifié ; 5/5 en local, vert sur `main` et Windows ; relancé → vert). Job `release` sauté
+  (macOS annulé), comme pour la 3.0.1.
+- Paquets macOS 3.0.2 **déjà construits et vérifiés** : `RELEASES/macos/` (dmg valide,
+  `.zip`), `RELEASES/server/macos/` (moteur `ok 3.0.2`, identique au moteur embarqué).
+  `RELEASES/connector/` = 1.31 (`.ex5` compilés par MetaEditor 6368 sur le Mac). Livrables
+  3.0.1 archivés dans `RELEASES/archive-3.0.1/` (connecteur 1.30 d'origine récupéré).
+- Notes de version prêtes : `RELEASES/release-notes/RELEASE_NOTES_3.0.2.md`.
+- Moteur d'essai (7880) et MT5 **arrêtés** ; profil MT5 remis à un seul EA (EURUSD H1).
+
+**Reste à faire (≈ 10 min) :**
+1. Télécharger les artefacts de la CI 47193869100 (le téléchargement a expiré une fois sur le
+   réseau, réessayer un par un) :
+   `gh run download 47193869100 -D <dossier> -n aegis-desktop-windows-x64` puis
+   `aegis-desktop-linux-x64`, `aegis-server-windows-x64`, `aegis-server-linux-x64`,
+   `aegis-connector-mt5` ; ranger dans `RELEASES/windows`, `linux`, `server/windows`,
+   `server/linux` (comme `archive-3.0.1/`) ; comparer les `.ex5` de la CI à ceux du Mac.
+2. Écrire `RELEASES/README.md` (modèle : `archive-3.0.1/README.md`, numéros 3.0.2, CI
+   47193869100) et `RELEASES/SHA256SUMS.txt` ; supprimer les `._*`.
+3. `gh release create v3.0.2 --prerelease --title "AEGIS 3.0.2 (pré-version)"
+   --notes-file RELEASES/release-notes/RELEASE_NOTES_3.0.2.md` + fichiers (mêmes noms que
+   pour la 3.0.1 : `aegisd-linux-x64`, `aegisd-windows-x64.exe`, `aegisd-macos-arm64`,
+   `SHA256SUMS-serveurs-renommes.txt`, etc.) ; vérifier les sommes après téléchargement.
+4. `TEST_REPORT.md` § A/D : ajouter les CI 47189838325 et 47193869100 (et la relance) ;
+   commit `[skip ci]` et push.
+
+Ensuite : la liste « PROCHAINE SÉANCE » ci-dessous (installer la 3.0.2 sur le Mac, compte
+démo ≥ 1 000 USD, étapes 5 à 14, PC Windows).
+
 ## PROCHAINE SÉANCE — reprendre le scénario DÉMO (note du 2026-12-03 22:00)
 
 **Fait le 2026-12-03 au soir (3.0.2)** — détail : `TEST_REPORT.md` § F, `CHANGELOG.md` :
@@ -9,7 +47,7 @@ sur le Mac avec le vrai MT5 (compte démo, MONITOR, aucun ordre) : connecteur 1.
 et chargé par MT5, reprise de session du même compte + refus d'un EA en double, historique
 incrémental (3 bougies par unité de temps aux reconnexions), alerte « solde trop petit »
 (conseille 93 USD minimum pour 0,01 lot au stop 2 × ATR M5), GDELT sans bruit. Publication
-GitHub : voir le dernier commit et la pré-version `v3.0.2`.
+GitHub : `main` poussé, étiquette `v3.0.2` poussée ; pré-version à créer (voir la note ci-dessus).
 
 **Reste, dans l'ordre :**
 
