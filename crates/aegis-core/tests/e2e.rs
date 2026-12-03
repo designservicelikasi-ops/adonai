@@ -165,9 +165,15 @@ async fn full_cycle_signal_risk_order_fill_close_reconcile() {
     assert_eq!(v.connection.as_ref().unwrap().terminal, TerminalKind::Simulator);
     assert_eq!(v.mode, Mode::DemoAuto);
 
-    // 5-8: signal generated, costs and risk evaluated, authorized.
-    let v = wait_for(h, "approved breakout decision", |v| breakout_decision(v).is_some_and(|d| d.outcome == "approved")).await;
-    let d = breakout_decision(&v).unwrap().clone();
+    // 5-11: signal generated, costs and risk evaluated, authorized, executed on the (simulated)
+    // demo account. The rally moves one pip per tick: on a slow machine the broker may refuse
+    // an order because the price moved beyond the allowed deviation (code 10004), and the next
+    // signal is then the one that gets filled. Follow the decision whose order was filled.
+    fn filled_decision(v: &EngineView) -> Option<&aegis_core::view::DecisionView> {
+        v.orders.iter().filter(|o| o.status == "filled").find_map(|o| v.decisions.iter().find(|d| d.decision_id == o.decision_id && d.strategy_id == "donchian_breakout" && d.outcome == "approved"))
+    }
+    let v = wait_for(h, "approved breakout decision with a filled order", |v| filled_decision(v).is_some()).await;
+    let d = filled_decision(&v).unwrap().clone();
     assert_eq!(d.side, Side::Buy);
     assert!(d.reason.contains("canal"), "the signal explains itself: {}", d.reason);
     assert!(d.engine_checks.iter().all(|c| c.passed));
@@ -179,9 +185,9 @@ async fn full_cycle_signal_risk_order_fill_close_reconcile() {
     assert!(d.assessment.risk_amount <= d.assessment.risk_budget);
     let cid = d.cid.clone().expect("an order was created for the approved decision");
 
-    // 9-11: executed on the (simulated) demo account, confirmed, position monitored.
-    let v = wait_for(h, "order confirmed as filled", |v| v.orders.iter().any(|o| o.cid == cid && o.status == "filled")).await;
-    let order = v.orders.iter().find(|o| o.cid == cid).unwrap().clone();
+    let order = v.orders.iter().find(|o| o.cid == cid && o.status == "filled").expect("the filled order belongs to this decision").clone();
+    // Any other order can only be one the broker refused (the entry was sent, then refused).
+    let refused = |v: &EngineView| v.orders.iter().filter(|o| o.cid != cid).inspect(|o| assert_eq!(o.status, "rejected", "unexpected extra order {o:?}")).count() as u32;
     assert_eq!(order.decision_id, d.decision_id);
     assert!((order.volume - d.assessment.volume).abs() < 1e-9, "the broker received the volume the risk engine computed");
     assert!(order.fill_price.unwrap() > 0.0 && order.ticket.unwrap() > 0);
@@ -218,13 +224,13 @@ async fn full_cycle_signal_risk_order_fill_close_reconcile() {
     let goal = v.goal.as_ref().unwrap();
     assert!(goal.reached && goal.blocks_entries && goal.remaining == 0.0);
     assert!((goal.achieved - deal.net()).abs() < 1e-6, "a NET goal counts the deal after commission");
-    assert_eq!(day.entries_sent, 1);
+    assert_eq!(day.entries_sent, 1 + refused(&v), "a refused order still left the engine and counts as an entry");
     assert!(day.spread_cost_est > 0.0, "the spread paid on entry is accounted for");
     let v = wait_for(h, "a later signal refused because of the daily target", |v| {
         v.decisions.iter().any(|x| x.decision_id != d.decision_id && x.failures().iter().any(|f| f.starts_with("objectif_journalier")))
     })
     .await;
-    assert_eq!(v.orders.len(), 1, "the profit target stops new entries instead of chasing more");
+    assert_eq!(v.orders.len(), 1 + refused(&v) as usize, "the profit target stops new entries instead of chasing more");
     let s = v.strategies.iter().find(|s| s.meta.id == "donchian_breakout").unwrap();
     assert_eq!((s.forward.trades, s.forward.wins), (1, 1));
 
