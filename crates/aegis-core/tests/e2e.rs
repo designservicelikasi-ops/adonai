@@ -35,6 +35,10 @@ fn config(dir: &PathBuf) -> EngineConfig {
     cfg.news_intel.enabled = false;
     cfg.risk.buy_min_probability = 0.5;
     cfg.risk.sell_min_probability = 0.5;
+    // The scripted rally moves one pip per tick: on a slow machine the price runs past the
+    // allowed deviation between decision and execution and the simulated broker refuses the
+    // order (10004), which no test here is about (the simulator's own tests cover that refusal).
+    cfg.risk.max_slippage_points = 1_000.0;
     cfg
 }
 
@@ -94,6 +98,13 @@ fn sim_config(h: &EngineHandle, cfg: &EngineConfig, script: Vec<f64>) -> SimTerm
     s
 }
 
+/// The scripted move starts only once the test has armed the engine (`PauseTicks(false)`):
+/// on a slow machine it could otherwise run before DEMO AUTO is set, and the signal is missed.
+fn paused(mut s: SimTerminalConfig) -> SimTerminalConfig {
+    s.start_paused = true;
+    s
+}
+
 async fn wait_for(h: &EngineHandle, what: &str, f: impl Fn(&EngineView) -> bool) -> Arc<EngineView> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
     loop {
@@ -104,7 +115,13 @@ async fn wait_for(h: &EngineHandle, what: &str, f: impl Fn(&EngineView) -> bool)
         if tokio::time::Instant::now() > deadline {
             // Strategy signals flood the log: show the rest first.
             let logs: Vec<String> = v.logs.iter().filter(|l| l.source != "strategy").take(25).map(|l| format!("[{}] {}", l.source, l.text)).collect();
-            panic!("timeout waiting for: {what}\nrecent engine log (without strategy signals):\n{}\nalerts: {:?}", logs.join("\n"), v.alerts.iter().take(5).map(|a| &a.text).collect::<Vec<_>>());
+            let orders: Vec<String> = v.orders.iter().map(|o| format!("{} {}", o.cid, o.status)).collect();
+            panic!(
+                "timeout waiting for: {what}\nrecent engine log (without strategy signals):\n{}\nalerts: {:?}\norders: {orders:?}\npositions: {}",
+                logs.join("\n"),
+                v.alerts.iter().take(5).map(|a| &a.text).collect::<Vec<_>>(),
+                v.positions.len()
+            );
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
@@ -140,12 +157,13 @@ async fn rig_with(name: &str, flat_ticks: usize, auto: bool, tune: impl FnOnce(&
     tune(&mut cfg);
     seed_evidence(&dir, 60, 100).await;
     let h = start(cfg.clone()).await.unwrap();
-    let sim = spawn(sim_config(&h, &cfg, breakout_script(flat_ticks)));
+    let sim = spawn(paused(sim_config(&h, &cfg, breakout_script(flat_ticks))));
     wait_for(&h, "simulator connected with account", |v| v.connection.is_some() && v.account.is_some() && !v.specs.is_empty()).await;
     must(&h, Command::SetStrategyStage { id: "donchian_breakout".into(), stage: StrategyStage::Demo }).await;
     if auto {
         must(&h, Command::SetMode { mode: Mode::DemoAuto, confirmation: String::new() }).await;
     }
+    sim.control.send(SimControl::PauseTicks(false)).await.unwrap();
     Rig { dir, cfg, h, sim }
 }
 
@@ -364,12 +382,21 @@ async fn lost_acknowledgement_is_unknown_until_reconciliation_finds_the_position
     // The order is never reported as filled on the strength of having been sent.
     let v = wait_for(&r.h, "order sent", |v| !v.orders.is_empty()).await;
     assert!(matches!(v.orders[0].status.as_str(), "sent" | "authorized" | "unknown" | "filled"));
-    let cid = v.orders[0].cid.clone();
-    let v = wait_for(&r.h, "reconciled", |v| v.orders.iter().any(|o| o.cid == cid && o.status == "filled")).await;
+    // The fault hides every answer, a refusal included: on a slow machine the broker may refuse
+    // an order (price moved beyond the deviation) and the engine then rightly concludes from the
+    // account that it was not executed. Follow the first order that really reached the account.
+    let v = wait_for(&r.h, "reconciled", |v| v.orders.iter().any(|o| o.status == "filled")).await;
+    let cid = v.orders.iter().find(|o| o.status == "filled").unwrap().cid.clone();
+    let not_executed: Vec<String> = v.orders.iter().filter(|o| o.status == "not_executed").map(|o| o.cid.clone()).collect();
     assert!(v.logs.iter().any(|l| l.text.contains("réconciliation")));
     r.sim.stop().await;
     r.h.shutdown().await;
     let store = Store::open(&r.dir.join("aegis.db")).await.unwrap();
+    // Safety: an order concluded "not executed" never left a trace on the account.
+    let deals = store.deals_since(0, 10_000).await.unwrap();
+    for c in &not_executed {
+        assert!(!v.positions.iter().any(|p| &p.comment == c) && !deals.iter().any(|d| &d.origin == c), "order {c} recorded as not executed but found on the account");
+    }
     let trail: Vec<String> = store.order_events(&cid).await.unwrap().into_iter().map(|e| e.1).collect();
     assert_eq!(&trail[..2], ["authorized", "sent"], "{trail:?}");
     assert_eq!(trail.last().unwrap(), "filled", "{trail:?}");
@@ -933,10 +960,11 @@ async fn a_position_that_loses_its_stop_at_the_broker_is_protected_again() {
     cfg.risk.missing_stop_grace_ms = 1_000;
     seed_evidence(&dir, 60, 100).await;
     let h = start(cfg.clone()).await.unwrap();
-    let sim = spawn(sim_config(&h, &cfg, breakout_then_hold()));
+    let sim = spawn(paused(sim_config(&h, &cfg, breakout_then_hold())));
     wait_for(&h, "simulator connected", |v| v.connection.is_some() && v.account.is_some() && !v.specs.is_empty()).await;
     must(&h, Command::SetStrategyStage { id: "donchian_breakout".into(), stage: StrategyStage::Demo }).await;
     must(&h, Command::SetMode { mode: Mode::DemoAuto, confirmation: String::new() }).await;
+    sim.control.send(SimControl::PauseTicks(false)).await.unwrap();
     let v = wait_for(&h, "AEGIS position open with its stop", |v| v.positions.iter().any(|p| p.magic == cfg.execution.magic && p.sl > 0.0)).await;
     assert_eq!(v.guardian.account_margin_mode, "hedging", "the account mode travels with the account frame");
     let p = v.positions.iter().find(|p| p.magic == cfg.execution.magic).unwrap().clone();
@@ -981,11 +1009,12 @@ async fn a_netting_account_is_recognised_and_never_stacks_positions() {
     let h = start(cfg.clone()).await.unwrap();
     let mut s = sim_config(&h, &cfg, breakout_then_hold());
     s.broker.margin_mode = AccountMarginMode::Netting;
-    let sim = spawn(s);
+    let sim = spawn(paused(s));
     let v = wait_for(&h, "netting account", |v| v.account.as_ref().is_some_and(|a| a.margin_mode == AccountMarginMode::Netting)).await;
     assert_eq!(v.guardian.account_margin_mode, "netting");
     must(&h, Command::SetStrategyStage { id: "donchian_breakout".into(), stage: StrategyStage::Demo }).await;
     must(&h, Command::SetMode { mode: Mode::DemoAuto, confirmation: String::new() }).await;
+    sim.control.send(SimControl::PauseTicks(false)).await.unwrap();
     wait_for(&h, "first position", |v| !v.positions.is_empty()).await;
     // Any later entry on the same symbol would merge into / offset that position: refused.
     let v = wait_for(&h, "a later decision refused because of the netting account", |v| {
@@ -1167,12 +1196,13 @@ async fn a_disabled_instrument_takes_no_entry_and_the_portfolio_describes_each_i
     let cfg = config(&dir);
     seed_evidence(&dir, 60, 100).await;
     let h = start(cfg.clone()).await.unwrap();
-    let sim = spawn(sim_config(&h, &cfg, breakout_script(60)));
+    let sim = spawn(paused(sim_config(&h, &cfg, breakout_script(60))));
     wait_for(&h, "connected", |v| v.account.is_some() && !v.specs.is_empty()).await;
     must(&h, Command::SetStrategyStage { id: "donchian_breakout".into(), stage: StrategyStage::Demo }).await;
     must(&h, Command::SetSymbolEnabled { symbol: SIM_SYMBOL.into(), enabled: false }).await;
     assert!(h.command(Command::SetSymbolEnabled { symbol: "UNKNOWN".into(), enabled: false }).await.is_err());
     must(&h, Command::SetMode { mode: Mode::DemoAuto, confirmation: String::new() }).await;
+    sim.control.send(SimControl::PauseTicks(false)).await.unwrap();
     let v = wait_for(&h, "breakout refused on the disabled instrument", |v| breakout_decision(v).is_some()).await;
     let d = breakout_decision(&v).unwrap();
     assert!(d.failures().iter().any(|f| f.starts_with("instrument_actif")), "{:?}", d.failures());

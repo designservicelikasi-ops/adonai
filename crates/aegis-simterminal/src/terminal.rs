@@ -37,6 +37,9 @@ pub struct SimTerminalConfig {
     pub spread_points: f64,
     /// M5 bars of history served on request (generated before the first tick).
     pub history: Vec<Candle>,
+    /// Start with the price feed paused (`SimControl::PauseTicks(false)` starts it): lets a test
+    /// arm the engine before the scripted move begins, whatever the machine's speed.
+    pub start_paused: bool,
 }
 
 impl SimTerminalConfig {
@@ -50,6 +53,7 @@ impl SimTerminalConfig {
             sim_ms_per_tick: 15_000,
             spread_points: 10.0,
             history: Vec::new(),
+            start_paused: false,
         }
     }
 
@@ -182,7 +186,7 @@ async fn run(cfg: SimTerminalConfig, mut control: mpsc::Receiver<SimControl>) ->
         .unwrap_or_else(|| Timeframe::M5.bucket(now_ms()));
     let mut snap_id = 0i64;
     let mut last_frame = String::new();
-    let mut paused = false;
+    let mut paused = cfg.start_paused;
     let mut ticks = 0u64;
     let mut drop_ticks = 0u32;
     // Ticks produced on this connection (time, bid, ask), to answer `tick_req` like CopyTicksRange.
