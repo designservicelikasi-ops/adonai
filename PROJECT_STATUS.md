@@ -5,41 +5,16 @@
 **Où en est le projet.** Directive « AEGIS 3.0 » réalisée sur la branche `aegis-3.0`
 (github.com/designservicelikasi-ops/adonai) ; point de restauration avant les travaux :
 étiquette `restore-before-aegis-3.0` (= ancien `main`, commit `1fcd197`). 348 tests réussis.
-**SESSION INTERROMPUE le 2026-12-02 à la demande de l'utilisateur — reprendre ici.**
-Dernier commit : `cdc6698` (branche `aegis-3.0`, poussée). Localement : 348 tests réussis, et
-la suite de bout en bout passe 4 fois en parallèle sans erreur. Version GitHub **non publiée**.
+**Livraison terminée le 2026-12-03.** CI **47057963649** entièrement verte sous Windows et
+Linux (348 + 348 tests, moteurs démarrés, installateurs installés et désinstallés, connecteur
+MQL5 1.30 compilé sans erreur ni avertissement ; macOS refusé par GitHub, testé en local).
+Pré-version GitHub **`v3.0.0`** publiée avec les fichiers de `RELEASES/` (détail : § H et
+`TEST_REPORT.md` § D). `main` reste la 0.3.0 : **fusion laissée à la décision de l'utilisateur.**
 
-**Où on s'est arrêté :** la CI GitHub échoue sur des tests de bout en bout sensibles au temps
-(exécutions 46969402767, 46971585496, 46974617392 : tests différents à chaque fois ; Windows :
-délais dépassés « first position », « AEGIS position open with its stop », « tick trade closed »,
-« brain trade closed » ; Linux : `a_position_that_loses_its_stop…` reçoit `failed` au lieu de
-`done` pour la réinstallation du stop). Compilation MQL5 1.30, moteurs et installateurs Windows
-et Linux : **réussis** dans ces exécutions. Une **exécution témoin sur la 0.3.0** (`main`,
-commit `1fcd197`) a été lancée : **46975971364** — c'est elle qui tranche.
-
-**Étapes suivantes, dans l'ordre :**
-1. `gh run view 46975971364 --json jobs --jq '.jobs[] | "\(.name) \(.conclusion)"'`
-   - si la 0.3.0 échoue aussi : runners lents ce jour-là → `gh workflow run build.yml --ref aegis-3.0`
-     (ou `gh run rerun <id> --failed`) jusqu'à des tests Windows et Linux verts ;
-   - si la 0.3.0 réussit : la 3.0 ajoute de la charge sur les runners (2 cœurs) → mesurer avec
-     le diagnostic décrit dans le commit `cdc6698` (totals `eval_us_mean` de la vue `tick`),
-     alléger encore (pistes : ne garder les décisions WAIT dans `tick_view` qu'une fois par
-     5 s de temps réel et non de temps broker ; poids des stratégies mis en cache au lieu de
-     `memory.by_strategy()` à chaque tick), puis relancer la CI.
-2. Quand une exécution est entièrement verte (hors macOS refusé par GitHub) :
-   `gh run download <id> -D /tmp/aegis-artifacts`, puis remplir `RELEASES/` :
-   `windows/` (.exe, .msi), `linux/` (AppImage, .deb, .rpm), `server/windows`, `server/linux`,
-   `connector/` (.ex5). `RELEASES/macos/` et `server/macos/` sont **déjà prêts** (reconstruits
-   depuis `cdc6698`, zip et dmg vérifiés). Supprimer les fichiers `._*` (disque exFAT), puis
-   `(cd RELEASES && find . -type f ! -name SHA256SUMS.txt ! -path './archive-*' -exec shasum -a 256 {} \; > SHA256SUMS.txt)`.
-3. Remplacer `CI_RESULTS_PLACEHOLDER` (TEST_REPORT.md § D) et `À COMPLÉTER à la reprise (voir le point de reprise ci-dessus) : installateurs Windows/Linux et `.ex5` produits par la CI mais pas encore rassemblés ; macOS prêt dans `RELEASES/macos/` ; version GitHub non publiée.`
-   (ci-dessous § H) par les résultats observés ; recopier la doc dans `RELEASES/documentation/`.
-4. Étiquette `v3.0.0` sur le commit vérifié et pré-version GitHub (`gh release create v3.0.0
-   --prerelease`, fichiers de `RELEASES/` hors archives) — pré-version car le connecteur n'a
-   jamais tourné dans un vrai terminal.
-5. Rapport final à l'utilisateur (en français) selon la directive : A à I, avec le classement
-   TESTÉ / PARTIELLEMENT / NON VÉRIFIÉ / BLOQUÉ (déjà rédigé ci-dessous, à compléter par la CI).
-6. Ne pas fusionner dans `main` sans l'accord de l'utilisateur.
+Cause des échecs CI du 2026-12-02 : les 29 tests de bout en bout tournaient en parallèle sur
+des runners à 2 cœurs (la 0.3.0 échouait pareil, exécution témoin 46975971364). La CI exécute
+désormais les tests d'`aegis-core` un à la fois ; le test du cycle complet attend l'état dérivé
+complet (compteurs, objectif, statistiques) avant ses assertions.
 
 **Emplacement** : `/Volumes/HIKSEMI/adonai3/adonai/aegis` (les autres copies sont anciennes).
 
@@ -128,14 +103,19 @@ commande réelle du moteur.
 
 ### H. Livraison
 
-À COMPLÉTER à la reprise (voir le point de reprise ci-dessus) : installateurs Windows/Linux et `.ex5` produits par la CI mais pas encore rassemblés ; macOS prêt dans `RELEASES/macos/` ; version GitHub non publiée.
+Fichiers rassemblés dans `RELEASES/` (non versionnés dans git, publiés dans la version GitHub) :
+`windows/` (AEGIS_3.0.0_x64-setup.exe, 2 .msi), `linux/` (AppImage, .deb, .rpm),
+`server/windows`, `server/linux`, `server/macos` (`aegisd` + `aegis.example.toml`),
+`macos/` (.dmg, .zip), `connector/` (.ex5 compilés par la CI + sources). Windows/Linux et
+`.ex5` : produits par la CI 47057963649 (commit `f4bbd8d`) ; macOS : construit en local.
+Sommes dans `RELEASES/SHA256SUMS.txt`. Version GitHub : pré-version `v3.0.0`.
 
 ### I. Vérification
 
 | Élément | Classement |
 |---|---|
 | Moteur, pipeline tick, apprentissage, archive, backtest tick, risque, exécution (simulateur) | TESTÉ ET FONCTIONNEL |
-| Tests Windows et Linux, installateurs (CI) | TESTÉ ET FONCTIONNEL (CI) |
+| Tests Windows et Linux, installateurs (CI) | TESTÉ ET FONCTIONNEL (CI 47057963649 : 348 + 348 tests, installation/désinstallation réelles) |
 | News Intelligence (13 sources réelles) | TESTÉ ET FONCTIONNEL |
 | Desktop 3.0 | PARTIELLEMENT TESTÉ (build, rendu réel en Chrome, application macOS lancée ; fenêtre native non contrôlée) |
 | Connecteur 1.30 | PARTIELLEMENT TESTÉ (compilé, protocole vérifié ; jamais exécuté) |

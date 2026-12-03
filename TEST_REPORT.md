@@ -69,7 +69,24 @@ avec les réponses réelles du moteur (mode aperçu) ; 13 sources connectées su
 
 ## D. CI GitHub de la 3.0
 
-CI_RESULTS_PLACEHOLDER
+Exécution **47057963649** (2026-12-03, commit `f4bbd8d`, branche `aegis-3.0`) — résultats observés :
+
+| Job | Résultat | Ce qui a été observé |
+|---|---|---|
+| test (ubuntu-22.04) | réussi | 348 tests réussis, 0 échec (`test-ubuntu-22.04.log`) |
+| test (windows-latest) | réussi | 348 tests réussis, 0 échec (`test-windows-latest.log`) |
+| test (macos-14) | annulé | runner refusé par GitHub pour ce compte (connu) ; tests macOS faits en local (348 réussis) |
+| server linux-x64 / windows-x64 | réussi | `aegisd` 3.0.0 compilé, démarré : `/health` → `{"status":"ok","version":"3.0.0"}`, fiche d'appairage produite |
+| desktop linux-x64 | réussi | AppImage, .deb, .rpm produits ; .deb **installé puis désinstallé** sur le runner |
+| desktop windows-x64 | réussi | .exe (NSIS) et 2 .msi produits ; installation **réelle** (`aegis-desktop.exe`, `aegisd.exe` présents) puis désinstallation |
+| mql5 | réussi | MetaEditor : `AegisConnector.mq5` et `AegisSelfTest.mq5` → 0 erreur, 0 avertissement |
+
+Sommes SHA-256 des installateurs vérifiées après téléchargement (`shasum -c` : OK).
+
+Exécutions précédentes (46961645613 → 46974617392) : échecs de délais différents à chaque fois
+dans les tests de bout en bout. L'exécution témoin sur la 0.3.0 (46975971364) a échoué de la même
+façon sous Linux : cause = 29 tests de bout en bout lancés en parallèle sur 2 cœurs. Correctif :
+la CI exécute les tests d'`aegis-core` un à la fois (aucun test retiré).
 
 ## E. NON VÉRIFIÉ
 
