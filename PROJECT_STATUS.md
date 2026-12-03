@@ -5,9 +5,26 @@
 L'utilisateur va télécharger MT5. **Reprendre ici** : premier essai réel du connecteur, sur un
 compte **DÉMO uniquement** (jamais un compte réel ; `InpAllowRealAccount` reste à `false`).
 
+**Premier essai : sur le Mac de l'utilisateur** (décidé le 2026-12-03), le PC Windows ensuite.
+Sur macOS, MT5 tourne dans une couche Wine fournie par MetaQuotes : le connecteur reste un EA
+Windows, le moteur et AEGIS Desktop sont les versions macOS.
+- AEGIS : `AEGIS_3.0.1_aarch64.dmg` (ou le `.zip`) de la pré-version `v3.0.1`. Application **non
+  signée** : premier lancement par clic droit → Ouvrir (ou Réglages → Confidentialité et sécurité
+  → « Ouvrir quand même »). Ou lancer le moteur depuis les sources :
+  `./scripts/run-daemon.sh` (le dossier `data/` local existe déjà).
+- Fichiers du connecteur : dans MT5, Fichier → Ouvrir le dossier des données, puis
+  `MQL5/Experts/AEGIS/`. Ce dossier est **dans le préfixe Wine** (vraisemblablement sous
+  `~/Library/Application Support/net.metaquotes.wine.metatrader5/drive_c/…` — à constater, pas
+  supposer).
+- **Point à vérifier en premier** : que l'EA sous Wine joint bien le moteur macOS sur
+  `127.0.0.1:7878` (étape 3 du scénario : terminal connecté). Si la connexion échoue, relever le
+  message exact du journal *Experts* avant toute modification : ce cas n'a jamais été testé.
+- Tout ce qui est observé sur Mac est consigné comme tel dans `TEST_REPORT.md` § E (« MT5 macOS /
+  Wine ») : un succès sur Mac ne vaut pas validation sous Windows.
+
 **À récupérer** (pré-version `v3.0.1`,
 https://github.com/designservicelikasi-ops/adonai/releases/tag/v3.0.1) :
-`AEGIS_3.0.1_x64-setup.exe` (ou un `.msi`), `AegisConnector.ex5`, `AegisSelfTest.ex5` (ou les
+`AEGIS_3.0.1_x64-setup.exe` (ou un `.msi`) sous Windows, le `.dmg` sur Mac ; `AegisConnector.ex5`, `AegisSelfTest.ex5` (ou les
 sources `.mq5`/`.mqh` à compiler dans MetaEditor).
 
 **Déroulé** (détail : `docs/MT5_GUIDE.md`) :
