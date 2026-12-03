@@ -51,6 +51,11 @@ pub struct ProtectionGuard {
     /// Ticket -> a close was already requested by the guard.
     closing: HashMap<i64, TimestampMs>,
     expected: HashMap<i64, ExpectedLevels>,
+    /// Ticket -> a re-installation was sent and has no answer yet (or is not yet visible).
+    /// Without it every broker snapshot taken before the answer would send the same stop again,
+    /// which a real broker refuses ("no changes", 10025) and which would count as a failure.
+    #[serde(default)]
+    restoring: HashMap<i64, TimestampMs>,
     /// Most recent first, bounded.
     pub incidents: Vec<ProtectionIncident>,
     pub verified_modifications: u64,
@@ -70,6 +75,7 @@ impl ProtectionGuard {
 
     /// A re-installation the guard asked for was refused by the broker.
     pub fn on_restore_failed(&mut self, ticket: i64) {
+        self.restoring.remove(&ticket);
         *self.attempts.entry(ticket).or_default() += 1;
     }
 
@@ -107,6 +113,7 @@ impl ProtectionGuard {
         self.attempts.retain(|t, _| open.contains(t));
         self.closing.retain(|t, _| open.contains(t));
         self.expected.retain(|t, _| open.contains(t));
+        self.restoring.retain(|t, _| open.contains(t));
 
         for p in mine {
             // ---- accepted modifications must show in the snapshot
@@ -130,6 +137,7 @@ impl ProtectionGuard {
                     self.incident(now, p, "stop_retabli", format!("stop {} constaté chez le broker", p.sl));
                 }
                 self.attempts.remove(&p.ticket);
+                self.restoring.remove(&p.ticket);
                 continue;
             }
             let since = *self.unprotected_since.entry(p.ticket).or_insert(now);
@@ -163,6 +171,12 @@ impl ProtectionGuard {
             });
             match restore {
                 Some(sl) if self.attempts(p.ticket) < MAX_RESTORE_ATTEMPTS => {
+                    // One re-installation in flight per position: wait for its answer (or for the
+                    // snapshot to show it) before sending another; resend after MODIFY_VERIFY_MS.
+                    if self.restoring.get(&p.ticket).is_some_and(|since| now - since < MODIFY_VERIFY_MS) {
+                        continue;
+                    }
+                    self.restoring.insert(p.ticket, now);
                     // Attempts are counted when the broker refuses (`on_restore_failed`).
                     out.push(ProtectionAction::Restore { ticket: p.ticket, sl, tp: p.tp, reason: format!("réinstallation du stop prévu {sl}") });
                 }
@@ -213,6 +227,28 @@ mod tests {
         assert!(matches!(run(&mut g, NOW + 6_000).as_slice(), [ProtectionAction::Close { .. }]));
         assert!(run(&mut g, NOW + 7_000).is_empty(), "the close is requested once");
         assert!(g.incidents.iter().any(|i| i.kind == "stop_manquant"));
+    }
+
+    #[test]
+    fn a_restoration_in_flight_is_not_sent_again() {
+        let (specs, prices, planned) = world(1.1);
+        let mut g = ProtectionGuard::default();
+        let p = [pos(1, 0.0)];
+        let run = |g: &mut ProtectionGuard, t| g.review(&p, &planned, &specs, &prices, MissingStopPolicy::Restore, 1_000, true, t);
+        run(&mut g, NOW);
+        assert!(matches!(run(&mut g, NOW + 1_000).as_slice(), [ProtectionAction::Restore { .. }]));
+        // Snapshots taken before the broker answers: nothing is sent twice.
+        assert!(run(&mut g, NOW + 1_200).is_empty());
+        assert!(run(&mut g, NOW + 3_000).is_empty());
+        // A refusal frees the slot: the next snapshot retries.
+        g.on_restore_failed(1);
+        assert!(matches!(run(&mut g, NOW + 3_100).as_slice(), [ProtectionAction::Restore { .. }]));
+        // No answer at all: resent once the verification delay has passed.
+        assert!(run(&mut g, NOW + 3_100 + MODIFY_VERIFY_MS - 1).is_empty());
+        assert!(matches!(run(&mut g, NOW + 3_100 + MODIFY_VERIFY_MS).as_slice(), [ProtectionAction::Restore { .. }]));
+        // The stop shows at the broker: restored, nothing pending.
+        assert!(g.review(&[pos(1, 1.099)], &planned, &specs, &prices, MissingStopPolicy::Restore, 1_000, true, NOW + 9_000).is_empty());
+        assert!(g.restoring.is_empty() && g.incidents.iter().any(|i| i.kind == "stop_retabli"));
     }
 
     #[test]

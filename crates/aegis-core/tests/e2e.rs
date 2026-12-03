@@ -953,10 +953,12 @@ async fn a_position_that_loses_its_stop_at_the_broker_is_protected_again() {
         v.guardian.incidents.iter().any(|i| i.ticket == p.ticket && i.kind == "stop_retabli") && v.guardian.verified_modifications >= 1
     })
     .await;
-    let restore = v.commands.iter().find(|c| c.ticket == p.ticket && c.action == "modify" && c.reason.contains("réinstallation")).expect("restoration command");
-    // The guard re-installs the PLANNED stop (it never invents a different one).
-    assert!((restore.sl - planned).abs() < 1e-9, "restored {} vs planned {planned}", restore.sl);
-    assert_eq!(restore.status, "done");
+    let restores: Vec<_> = v.commands.iter().filter(|c| c.ticket == p.ticket && c.action == "modify" && c.reason.contains("réinstallation")).collect();
+    assert!(!restores.is_empty(), "restoration command");
+    // The guard re-installs the PLANNED stop (it never invents a different one)...
+    assert!(restores.iter().all(|c| (c.sl - planned).abs() < 1e-9), "planned {planned}, sent {restores:?}");
+    // ...and the broker accepted it.
+    assert!(restores.iter().any(|c| c.status == "done"), "no accepted restoration: {restores:?}");
     assert!(v.alerts.iter().any(|a| a.text.contains("sans stop-loss")));
 
     sim.stop().await;
