@@ -213,8 +213,12 @@ jobs:
             $log = "msi-$($msi.BaseName).log"
             $p = Start-Process msiexec.exe -ArgumentList "/i `"$($msi.FullName)`" /qn /norestart /l*v `"$log`"" -Wait -PassThru
             if ($p.ExitCode -ne 0) { throw "msiexec install $($msi.Name) exit $($p.ExitCode)" }
-            $exe = Get-ChildItem $env:ProgramFiles, ${env:ProgramFiles(x86)}, (Join-Path $env:LOCALAPPDATA 'Programs') -Recurse -Filter aegisd.exe -ErrorAction SilentlyContinue | Select-Object -First 1
-            if (!$exe) { throw "aegisd.exe not installed by $($msi.Name)" }
+            # The folder really used (the MSI reuses a previous install folder from the registry).
+            $line = Select-String -Path $log -Encoding Unicode -Pattern 'Property\(S\): INSTALLDIR = (.+)$' | Select-Object -Last 1
+            if (!$line) { throw "INSTALLDIR not found in $log" }
+            $dir = $line.Matches[0].Groups[1].Value.Trim()
+            $exe = Get-Item (Join-Path $dir 'aegisd.exe') -ErrorAction SilentlyContinue
+            if (!$exe) { throw "aegisd.exe not installed by $($msi.Name) in $dir" }
             "$($msi.Name): $($exe.FullName)" | Out-File -Append install-files-msi.log
             Get-ChildItem $exe.DirectoryName | Select-Object Name | Out-File -Append install-files-msi.log
             & $exe.FullName --config none.toml print-config | Out-Null
