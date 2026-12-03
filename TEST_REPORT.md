@@ -115,7 +115,8 @@ Observé sur le Mac de l'utilisateur (un succès ici ne vaut pas validation sous
 | Dossier de données | `C:\Program Files\MetaTrader 5` dans le préfixe `~/Library/Application Support/net.metaquotes.wine.metatrader5` (pas sous `AppData`) | journal du terminal |
 | 2a. Compilation dans le vrai MetaEditor (build 6275, sous Wine) | **OK** : `AegisSelfTest` et `AegisConnector` 1.30 — 0 erreur, 0 avertissement | `MQL5/Experts/AEGIS/*.log` ; `metaeditor64.exe /portable /compile:` (chemin **relatif** obligatoire : un chemin absolu avec espaces ne produit rien) |
 | 4. Moteur 3.0.1 | **OK** (depuis les sources, `main`) en MONITOR sur `127.0.0.1:7880`, API 7881 | `data-demo-mac/console.log` |
-| 2b, 3, 5–14, essai du stop 3.0.1 | **À FAIRE** (manipulations dans la fenêtre MT5) | `PROJECT_STATUS.md` « PROCHAINE SÉANCE » |
+| 2b. `AegisSelfTest` dans le terminal | **OK** : 18 contrôles `ok` (HMAC RFC 4231, trames, champs, clé de session identique au moteur) puis `ALL PASSED`, 14:33:37 et 14:34:00 | `MQL5/Logs/20261203.log` |
+| 3, 5–14, essai du stop 3.0.1 | **À FAIRE** (manipulations dans la fenêtre MT5) | `PROJECT_STATUS.md` « PROCHAINE SÉANCE » |
 
 Constat : l'application installée dans `/Applications` est encore la **3.0.0** (moteur sur 7878) ;
 elle n'a pas été remplacée. L'essai utilise donc le moteur 3.0.1 sur le port **7880**.

@@ -10,8 +10,8 @@ MetaQuotes-Demo **hedging** ouvert ; fichiers copiés dans
 `…/drive_c/Program Files/MetaTrader 5/MQL5/Experts/AEGIS/` et **compilés 0 erreur** par MetaEditor ;
 moteur **3.0.1** lancé depuis les sources sur **127.0.0.1:7880** (config locale
 `config/aegis-demo-mac.toml`, données `data-demo-mac/`, clé `data-demo-mac/shared.key`) parce que
-l'AEGIS de `/Applications` est encore la 3.0.0 (port 7878). **Reprendre à l'étape 2b** : lancer
-`AegisSelfTest` dans MT5, puis étapes 3, 5 (port **7880**), 6, 7.
+l'AEGIS de `/Applications` est encore la 3.0.0 (port 7878). Étape 2b **OK** (`AegisSelfTest` : ALL PASSED dans le terminal, 14:33).
+**Reprendre à l'étape 3** (options Expert Advisors), puis 5 (port **7880**), 6, 7.
 
 **Premier essai : sur le Mac de l'utilisateur** (décidé le 2026-12-03), le PC Windows ensuite.
 Sur macOS, MT5 tourne dans une couche Wine fournie par MetaQuotes : le connecteur reste un EA
