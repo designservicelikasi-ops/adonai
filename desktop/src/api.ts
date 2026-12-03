@@ -31,6 +31,7 @@ async function preview<T>(cmd: string, args?: Record<string, unknown>): Promise<
   if (cmd === "api_get") return f[String(args?.path)] as T;
   if (cmd === "local_engine_status") return { installed: true, running: true, data_dir: "(aperçu)", detail: "" } as T;
   if (cmd === "api_command") return "aperçu : aucune commande envoyée" as T;
+  if (cmd === "connector_preset_save") throw new ApiError("aperçu : aucun fichier écrit");
   return null as T;
 }
 
@@ -55,6 +56,8 @@ export const api = {
   view: (section: string) => call<Json>("api_get", { path: `/api/v1/view/${section}` }),
   summary: () => call<Json>("api_get", { path: "/api/v1/summary" }),
   command: (type: string, args?: Json) => call<string>("api_command", { command: args === undefined ? { type } : { type, args } }),
+  /** Saves the MT5 connector settings (.set) in Downloads; returns the file path. */
+  connectorPresetSave: (host?: string) => call<string>("connector_preset_save", { host: host || null }),
   localStatus: () => call<LocalStatus>("local_engine_status"),
   localStart: (simulator = false) => call<Json>("local_engine_start", { simulator }),
 };

@@ -1,11 +1,56 @@
-import { Json } from "../api";
-import { Badge, KV, Panel } from "../components/ui";
+import { useState } from "react";
+import { api, Json } from "../api";
+import { Badge, Button, KV, Panel } from "../components/ui";
 import { EmptyBox, Grid, Note, PageHeader, StatCard, useView } from "../components/kit";
 import { ago, fmtDateTime, fmtNum, fmtTime } from "../format";
 
 function Q({ q, unit, digits = 1 }: { q: Json; unit: string; digits?: number }) {
   if (!q || !q.count) return <span className="text-fog-500">pas de mesure</span>;
   return <span className="num">{fmtNum(q.p50, digits)} / {fmtNum(q.p95, digits)} / {fmtNum(q.max, digits)} {unit} <span className="text-fog-500">({q.count})</span></span>;
+}
+
+/** Exports the connector's inputs as a MetaTrader settings file (.set). Under Wine (MT5 on
+ *  macOS / Linux) the shared key cannot be pasted in the EA's dialog: loading this file works. */
+function PresetExport({ listening }: { listening: string }) {
+  const [host, setHost] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const everyInterface = listening.startsWith("0.0.0.0") || listening.startsWith("[::]");
+  const save = async () => {
+    setBusy(true);
+    setResult(null);
+    try {
+      const path = await api.connectorPresetSave(host);
+      setResult({ ok: true, text: path });
+    } catch (e) {
+      setResult({ ok: false, text: String((e as Error).message ?? e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Panel title="Réglages du connecteur MT5" className="mt-4">
+      <p className="text-xs text-fog-400">
+        Fichier <span className="font-mono">.set</span> avec l'adresse, le port, la clé partagée, le numéro magique et les instruments du moteur.
+        Dans MT5 : attacher <span className="font-mono">AegisConnector</span> au graphique, onglet <em>Paramètres</em>, bouton <em>Charger</em>, choisir ce fichier, puis <em>OK</em>.
+        Indispensable sous Wine (MT5 sur Mac), où la clé ne se colle pas. Le fichier contient la clé : ne le partagez pas.
+      </p>
+      <div className="mt-3 flex flex-wrap items-end gap-3">
+        <label className="text-xs text-fog-400">
+          Adresse du moteur vue par MT5 {everyInterface ? "(nécessaire : le moteur écoute sur toutes les interfaces)" : "(facultatif)"}
+          <input className="mt-1 w-64 num" value={host} onChange={(e) => setHost(e.target.value)} placeholder={everyInterface ? "192.168.1.20" : (listening.split(":")[0] || "127.0.0.1")} />
+        </label>
+        <Button kind="primary" disabled={busy} onClick={save}>{busy ? "Export…" : "Exporter les réglages MT5 (.set)"}</Button>
+      </div>
+      {result && (
+        <div className="mt-3">
+          <Note tone={result.ok ? "gold" : "warn"}>
+            {result.ok ? <>Fichier enregistré : <span className="font-mono">{result.text}</span>. Copiez-le dans le dossier <span className="font-mono">MQL5/Presets</span> de MT5 (Fichier → Ouvrir le dossier des données) pour le voir directement dans <em>Charger</em>.</> : <>Export impossible : {result.text}</>}
+          </Note>
+        </div>
+      )}
+    </Panel>
+  );
 }
 
 export default function Mt5({ s }: { s: Json }) {
@@ -56,6 +101,8 @@ export default function Mt5({ s }: { s: Json }) {
           <p className="mt-3 text-xs text-fog-400">La liaison est authentifiée mais non chiffrée : gardez-la sur la boucle locale ou dans un tunnel (WireGuard, SSH).</p>
         </Panel>
       </div>
+
+      <PresetExport listening={String(b.listening ?? "")} />
 
       <Panel title="Qualité d'exécution (médiane / 95 % / max)" className="mt-4">
         {!ex ? <EmptyBox>Chargement…</EmptyBox> : (

@@ -443,8 +443,10 @@ async fn unauthenticated_terminals_and_replayed_frames_are_rejected() {
     // Genuine terminal, then a frame replayed on the same session.
     let sim = spawn(sim_config(&h, &cfg, breakout_script(500)));
     wait_for(&h, "connected", |v| v.connection.is_some() && v.account.is_some()).await;
-    // A second terminal cannot hijack the session.
-    let second = spawn(sim_config(&h, &cfg, breakout_script(10)));
+    // A terminal of ANOTHER account cannot hijack the session.
+    let mut other = sim_config(&h, &cfg, breakout_script(10));
+    other.broker.login = 900_002;
+    let second = spawn(other);
     let exit = second.task.await.unwrap();
     assert!(!matches!(exit, SimExit::Stopped), "{exit:?}");
     wait_for(&h, "second terminal refused", |v| v.bridge.handshakes_refused == 3 && v.connection.is_some()).await;
@@ -461,6 +463,69 @@ async fn unauthenticated_terminals_and_replayed_frames_are_rejected() {
     let audit: Vec<String> = store.audit_tail(100).await.unwrap().into_iter().map(|a| a.event).collect();
     assert_eq!(audit.iter().filter(|e| *e == "connection_refused").count(), 3);
     assert!(audit.iter().any(|e| e == "terminal_disconnected"));
+}
+
+/// Bars of `tf` received in the engine log lines "N bougies EURUSD M5 reçues", oldest first.
+fn history_batches(v: &EngineView, tf: &str) -> Vec<usize> {
+    let mut n: Vec<usize> = v
+        .logs
+        .iter()
+        .filter(|l| l.text.contains(&format!(" {tf} reçues")))
+        .filter_map(|l| l.text.split_whitespace().next()?.parse().ok())
+        .collect();
+    n.reverse();
+    n
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn same_account_reconnection_replaces_the_session_and_fetches_only_missing_history() {
+    let dir = temp_dir("takeover");
+    let mut cfg = config(&dir);
+    cfg.engine.history_bars = 200; // below the 250-bar storage batch: one log line per request
+    let h = start(cfg.clone()).await.unwrap();
+
+    // First session: the full configured history (200 bars) is requested.
+    let first = spawn(paused(sim_config(&h, &cfg, breakout_script(10))));
+    let v = wait_for(&h, "first session with its history", |v| v.connection.is_some() && history_batches(v, "M5").len() == 1).await;
+    assert_eq!(history_batches(&v, "M5"), vec![200]);
+    assert_eq!(v.bridge.connections_accepted, 1);
+
+    // The same account reconnects while its previous session is still open (MT5 under Wine:
+    // the old socket is not released yet). The new session replaces the old one.
+    let second = spawn(paused(sim_config(&h, &cfg, breakout_script(10))));
+    let v = wait_for(&h, "second session attached", |v| v.bridge.connections_accepted == 2 && v.connection.is_some()).await;
+    assert_eq!(v.bridge.handshakes_refused, 0, "{}", v.bridge.last_refusal);
+    let exit = first.task.await.unwrap();
+    assert!(matches!(&exit, SimExit::Disconnected(r) if r.contains("replaced")), "{exit:?}");
+
+    // Only the bars after the last one known are asked for again (last M5 bar + the current one).
+    let v = wait_for(&h, "incremental history", |v| history_batches(v, "M5").len() == 2).await;
+    let batches = history_batches(&v, "M5");
+    assert!(batches[1] <= 3, "history requested again in full: {batches:?}");
+    assert!(v.bridge.last_disconnect.contains("remplacée"), "{}", v.bridge.last_disconnect);
+
+    // Two connectors of the same account replacing each other: after 3 replacements in 60 s
+    // the newcomer is refused and the current session is kept.
+    let third = spawn(paused(sim_config(&h, &cfg, breakout_script(10))));
+    wait_for(&h, "third session", |v| v.bridge.connections_accepted == 3).await;
+    let fourth = spawn(paused(sim_config(&h, &cfg, breakout_script(10))));
+    wait_for(&h, "fourth session", |v| v.bridge.connections_accepted == 4).await;
+    let fifth = spawn(paused(sim_config(&h, &cfg, breakout_script(10))));
+    let exit = fifth.task.await.unwrap();
+    assert!(!matches!(exit, SimExit::Stopped), "{exit:?}");
+    let v = wait_for(&h, "duplicate connector refused", |v| v.bridge.handshakes_refused == 1).await;
+    assert!(v.bridge.last_refusal.contains("en double"), "{}", v.bridge.last_refusal);
+    assert_eq!(v.bridge.connections_accepted, 4);
+    assert!(v.connection.is_some(), "the current session is kept");
+    for old in [second, third] {
+        let exit = old.task.await.unwrap();
+        assert!(matches!(&exit, SimExit::Disconnected(r) if r.contains("replaced")), "{exit:?}");
+    }
+
+    // The session in place is fully working.
+    let exit = fourth.stop().await;
+    assert!(!matches!(exit, SimExit::HandshakeFailed(_)), "{exit:?}");
+    h.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

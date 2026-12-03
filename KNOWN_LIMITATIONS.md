@@ -5,12 +5,12 @@ AEGIS 3.0 viennent d'abord ; celles de 0.3 qui restent valables suivent.
 
 ## AEGIS 3.0 — non vérifié (à faire avant toute utilisation avec un broker)
 
-1. **Connecteur MQL5 1.30 compilé, jamais exécuté.** La compilation MetaEditor (CI) réussit ;
-   la lecture `CopyTicks`, la numérotation et `CopyTicksRange` n'ont jamais tourné dans un
-   vrai terminal. Le protocole 1.3 est vérifié trame par trame et de bout en bout contre le
-   simulateur seulement.
-2. **Aucune transaction DÉMO réelle.** Le scénario DEMO (docs/MT5_GUIDE.md) n'a pas pu être
-   réalisé : aucun terminal MetaTrader 5 ni compte démo sur la machine de développement.
+1. **Connecteur MQL5 1.31 essayé sur Mac seulement** (MT5 sous Wine, compte démo, 2026-12-03) :
+   connexion, ticks sans manque, self-test, fichier `.set` vérifiés en réel. `CopyTicksRange`
+   (récupération de trous) a fonctionné après les coupures 1.30. **Jamais essayé sous Windows.**
+2. **Aucune transaction DÉMO réelle.** Aucun ordre n'a encore été passé : stratégies au stade
+   Recherche et solde démo de 50 USD (trop petit, voir l'alerte « solde trop petit »).
+   Étapes 5 à 14 du scénario non réalisées.
 3. **Aucune stratégie tick ni aucun modèle validé sur des données réelles.** Les dix stratégies
    tick sont au stade *recherche* ; le Fast Learning n'a appris que de transactions simulées
    (tests). Aucune performance n'est connue.
@@ -25,6 +25,16 @@ AEGIS 3.0 viennent d'abord ; celles de 0.3 qui restent valables suivent.
    sources d'actualités. Raccourcis Alt+chiffre et palette non essayés au clavier natif.
 
 ## AEGIS 3.0 — limites de conception
+
+- **Reprise de session (3.0.2)** : une connexion authentifiée du même compte et du même
+  serveur remplace la session en place ; quiconque détient la clé partagée et connaît le
+  compte peut donc couper la session courante (il pouvait déjà tout faire avec la clé). Deux
+  EA du même compte : refus du doublon après 3 remplacements en 60 s.
+- **Alerte « solde trop petit »** : estimation fondée sur l'ATR14 du moment et sur les stops
+  par défaut des stratégies intégrées (1,2 et 2 × ATR) ; elle varie avec la volatilité (la nuit,
+  l'ATR M1 est faible). Le contrôle qui fait foi reste celui du risque, signal par signal.
+- **Fichier `.set`** : il contient la clé partagée en clair (format MetaTrader) ; il est créé
+  lisible par l'utilisateur seul, mais une copie dans `MQL5/Presets` reste lisible par MT5.
 
 8. **Backtest tick** : une position à la fois, volume fixe, exécutions partielles non
    simulées, latence constante, pas de file d'attente du carnet ; le spread est celui de

@@ -9,7 +9,7 @@ pub mod monitor;
 pub mod service;
 pub mod tls;
 
-use aegis_core::{Command, EngineHandle};
+use aegis_core::{Command, EngineConfig, EngineHandle};
 use aegis_types::{now_ms, Mode, TimestampMs};
 use axum::extract::{ConnectInfo, Path as UrlPath, Request, State};
 use axum::http::{header, StatusCode};
@@ -35,6 +35,7 @@ struct ApiState {
     files_dir: Arc<PathBuf>,
     failures: Arc<Mutex<HashMap<IpAddr, (u32, TimestampMs)>>>,
     monitor: Option<monitor::SystemMonitor>,
+    engine_cfg: Option<Arc<EngineConfig>>,
 }
 
 /// Compare without leaking the position of the first difference.
@@ -182,17 +183,30 @@ fn summary(st: &ApiState) -> Value {
     Value::Object(out)
 }
 
+fn preset_reply(st: &ApiState, host: Option<String>) -> Response {
+    let Some(cfg) = st.engine_cfg.as_ref() else {
+        return (StatusCode::NOT_FOUND, Json(json!({ "error": "configuration du moteur indisponible" }))).into_response();
+    };
+    match aegis_core::connector_preset(cfg, st.engine.bridge_addr, host.as_deref()) {
+        Ok(text) => Json(json!({ "file": aegis_core::PRESET_FILE_NAME, "text": text })).into_response(),
+        Err(e) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e.to_string() }))).into_response(),
+    }
+}
+
 pub struct ApiOptions {
     pub token: String,
     /// Folder the network may read from / write to (`<data_dir>/files`).
     pub files_dir: PathBuf,
     pub monitor: Option<monitor::SystemMonitor>,
+    /// Engine configuration, used to produce the MT5 connector settings file. Without it the
+    /// `/api/v1/connector-preset` route answers 404.
+    pub engine_cfg: Option<EngineConfig>,
 }
 
 /// Router with default options: files confined to `<data_dir>/files`.
 pub fn router(engine: Arc<EngineHandle>, token: String) -> anyhow::Result<Router> {
     let data_dir = PathBuf::from(&engine.snapshot().data.db_path).parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("data"));
-    router_with(engine, ApiOptions { token, files_dir: data_dir.join("files"), monitor: None })
+    router_with(engine, ApiOptions { token, files_dir: data_dir.join("files"), monitor: None, engine_cfg: None })
 }
 
 pub fn router_with(engine: Arc<EngineHandle>, opts: ApiOptions) -> anyhow::Result<Router> {
@@ -200,7 +214,7 @@ pub fn router_with(engine: Arc<EngineHandle>, opts: ApiOptions) -> anyhow::Resul
         anyhow::bail!("the API token must contain at least {MIN_TOKEN_LEN} characters");
     }
     let _ = std::fs::create_dir_all(&opts.files_dir);
-    let st = ApiState { engine, token: Arc::new(opts.token), files_dir: Arc::new(opts.files_dir), failures: Arc::new(Mutex::new(HashMap::new())), monitor: opts.monitor };
+    let st = ApiState { engine, token: Arc::new(opts.token), files_dir: Arc::new(opts.files_dir), failures: Arc::new(Mutex::new(HashMap::new())), monitor: opts.monitor, engine_cfg: opts.engine_cfg.map(Arc::new) };
     let protected = Router::new()
         .route("/api/v1/state", get(|State(st): State<ApiState>| async move { Json((*st.engine.snapshot()).clone()) }))
         .route("/api/v1/summary", get(|State(st): State<ApiState>| async move { Json(summary(&st)) }))
@@ -232,6 +246,13 @@ pub fn router_with(engine: Arc<EngineHandle>, opts: ApiOptions) -> anyhow::Resul
                     Err(e) => (StatusCode::FORBIDDEN, Json(json!({ "ok": false, "error": e }))).into_response(),
                 }
             }),
+        )
+        // MT5 settings file for the connector (contains the shared key: token required).
+        // `/connector-preset/<host>` writes that address instead of the bridge's own.
+        .route("/api/v1/connector-preset", get(|State(st): State<ApiState>| async move { preset_reply(&st, None) }))
+        .route(
+            "/api/v1/connector-preset/:host",
+            get(|State(st): State<ApiState>, UrlPath(host): UrlPath<String>| async move { preset_reply(&st, Some(host)) }),
         )
         .route(
             "/api/v1/mode",

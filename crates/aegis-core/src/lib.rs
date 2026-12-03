@@ -2,6 +2,7 @@
 //! module, supervision, and the bridge to the trading terminal.
 
 pub mod autonomy;
+mod balance;
 mod brain;
 mod bridge;
 mod command;
@@ -17,6 +18,7 @@ mod shadowlink;
 pub mod ops;
 pub mod logging;
 mod positions;
+pub mod preset;
 pub mod portfolio;
 pub mod recovery;
 pub mod scanner;
@@ -27,4 +29,5 @@ pub mod view;
 pub use command::{Command, Reply, LIVE_CONFIRMATION_PHRASE};
 pub use config::{resolve_api_token, resolve_shared_key, EngineConfig};
 pub use engine::{start, EngineHandle};
+pub use preset::{connector_preset, encode_set_file, PRESET_FILE_NAME};
 pub use view::EngineView;

@@ -84,6 +84,12 @@ void OnStart()
    //--- value computed by the Rust implementation for the same inputs (see docs/PROTOCOL.md)
    Check("session key matches the engine", AegisHex(k1) == "cc3d94318cb6f7e1cedf0f13814703c6318b92b837e70c87a5906e6c525d84ca");
 
+   //--- unsigned clock differences (connector 1.31)
+   Check("elapsed time, normal order", Elapsed(10500, 10000) == 500);
+   Check("elapsed time, same reading", Elapsed(10000, 10000) == 0);
+   Check("elapsed time, reading after now is 0 (no wrap-around)", Elapsed(10000, 10001) == 0);
+   Check("elapsed time, large clock values", Elapsed(18446744073709551000, 18446744073709550000) == 1000);
+
    Print(g_failures == 0 ? "AEGIS self-test: ALL PASSED" : "AEGIS self-test: " + IntegerToString(g_failures) + " FAILURE(S) — do not use the connector");
   }
 //+------------------------------------------------------------------+

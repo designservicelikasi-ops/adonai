@@ -17,6 +17,16 @@
 //--- bytes and hex ---------------------------------------------------
 
 // UTF-8 bytes of a string, without the terminating zero.
+// Time elapsed between two readings of the same unsigned clock (GetTickCount64() or
+// GetMicrosecondCount()). A reading taken AFTER `now` (e.g. g_last_rx_ms updated while frames
+// were read) counts as 0 instead of wrapping around to a huge unsigned value (connector 1.30:
+// false "engine silent for more than 10 s" every ~5 s under Wine). Every subtraction of these
+// clocks in the connector goes through this function.
+ulong Elapsed(const ulong now, const ulong since)
+  {
+   return now > since ? now - since : 0;
+  }
+
 void AegisBytes(const string s, uchar &out[])
   {
    int n = StringToCharArray(s, out, 0, WHOLE_ARRAY, CP_UTF8);

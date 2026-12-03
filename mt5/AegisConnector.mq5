@@ -128,14 +128,6 @@ void OnDeinit(const int reason)
 //+------------------------------------------------------------------+
 //| Transport                                                        |
 //+------------------------------------------------------------------+
-// Milliseconds elapsed between two GetTickCount64() readings. A reading taken AFTER `now`
-// (e.g. g_last_rx_ms updated while frames were read) counts as 0 instead of wrapping around
-// to a huge unsigned value (1.30: false "engine silent for more than 10 s" under Wine).
-ulong Elapsed(const ulong now, const ulong since)
-  {
-   return now > since ? now - since : 0;
-  }
-
 void Disconnect(const string why)
   {
    if(g_socket != INVALID_HANDLE)
@@ -202,7 +194,7 @@ bool ReadLineBlocking(string &line, const uint timeout_ms)
    uchar buf[];
    uchar one[];
    ulong start = GetTickCount64();
-   while(GetTickCount64() - start < timeout_ms)
+   while(Elapsed(GetTickCount64(), start) < timeout_ms)
      {
       uint avail = SocketIsReadable(g_socket);
       if(avail == 0)
@@ -396,7 +388,7 @@ void SendSnapshot()
 //--- protocol 1.3: one tick frame (time converted to UTC)
 bool SendTick(const string symbol, const MqlTick &t, const int digits, const long tseq, const bool recovered)
   {
-   return SendBody(JStr("t", "tick") + "," + JStr("symbol", symbol) + "," + JInt("time", t.time_msc - g_server_offset_ms) + "," +
+   return SendBody(JStr("t", "tick") + "," + JStr("symbol", symbol) + "," + JInt("time", (long)t.time_msc - g_server_offset_ms) + "," +
                    JNum("bid", t.bid, digits) + "," + JNum("ask", t.ask, digits) + "," + JNum("last", t.last, digits) + "," +
                    JNum("vol", t.volume_real, 8) + "," + JInt("flags", (long)t.flags) + "," + JInt("tseq", tseq) + "," + JBool("rec", recovered));
   }
@@ -737,7 +729,7 @@ void HandleOrder(const string json)
    //--- send to the broker and report exactly what it answered
    ulong t0 = GetMicrosecondCount();
    bool sent = OrderSend(req, res);
-   long broker_us = (long)(GetMicrosecondCount() - t0);
+   long broker_us = (long)Elapsed(GetMicrosecondCount(), t0);
    bool ok = sent && (res.retcode == TRADE_RETCODE_DONE || res.retcode == TRADE_RETCODE_DONE_PARTIAL || res.retcode == TRADE_RETCODE_PLACED);
    long out_ticket = ticket;
    if(action == "open")

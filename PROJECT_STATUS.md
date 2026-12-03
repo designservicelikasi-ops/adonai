@@ -1,6 +1,33 @@
 # AEGIS — État du projet et rapport de livraison
 
-## PROCHAINE SÉANCE — corriger les problèmes de l'essai MT5 sur Mac (note du 2026-12-03 15:50)
+## PROCHAINE SÉANCE — reprendre le scénario DÉMO (note du 2026-12-03 22:00)
+
+**Fait le 2026-12-03 au soir (3.0.2)** — détail : `TEST_REPORT.md` § F, `CHANGELOG.md` :
+points 1, 2, 3, 4, 5, 7 et 9 de la liste ci-dessous (séance précédente) réalisés et vérifiés
+sur le Mac avec le vrai MT5 (compte démo, MONITOR, aucun ordre) : connecteur 1.31 publié dans
+`RELEASES/connector/` (self-test ALL PASSED dans le terminal), fichier `.set` produit par AEGIS
+et chargé par MT5, reprise de session du même compte + refus d'un EA en double, historique
+incrémental (3 bougies par unité de temps aux reconnexions), alerte « solde trop petit »
+(conseille 93 USD minimum pour 0,01 lot au stop 2 × ATR M5), GDELT sans bruit. Publication
+GitHub : voir le dernier commit et la pré-version `v3.0.2`.
+
+**Reste, dans l'ordre :**
+
+1. **Installer la 3.0.2 sur le Mac** (`/Applications/AEGIS.app` est la 3.0.0) : par
+   l'utilisateur (`AEGIS_3.0.2_aarch64.dmg`, clic droit → Ouvrir) ; puis vérifier le bouton
+   *Terminal MT5* → « Exporter les réglages MT5 (.set) » dans la fenêtre de l'application.
+2. **Compte démo plus grand** (au moins 1 000 USD) ou décision explicite de l'utilisateur sur
+   le risque par transaction.
+3. **Scénario DÉMO étapes 5 à 14 + remise du stop 3.0.1** : collecter plusieurs heures de
+   ticks, backtest tick (étape 7) pour sortir une stratégie du stade Recherche, puis ordre,
+   exécution, sorties, clôture, débranchement réseau.
+4. **PC Windows** : même essai (connecteur 1.31 jamais exécuté sous Windows).
+5. Dans MT5 : un seul EA AegisConnector (celui du profil, EURUSD H1). Le moteur d'essai
+   (port 7880) est lancé depuis les sources : `./target/debug/aegisd --config
+   config/aegis-demo-mac.toml run` ; réglages de l'EA : `MQL5/Presets/AEGIS-connector.set`
+   (produit par `aegisd connector-preset`).
+
+## Séance du 2026-12-03 15:50 — corrections à faire (historique, réalisées en 3.0.2 sauf 6 et 8)
 
 **Ce qui a eu lieu** (détail : `TEST_REPORT.md` § E ; rapport PDF
 `RELEASES/documentation/AEGIS_essai_MT5_demo_Mac_2026-12-03.pdf`) : MT5 build 6275 puis 6368 sous

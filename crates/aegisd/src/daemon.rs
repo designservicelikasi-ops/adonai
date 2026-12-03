@@ -19,7 +19,7 @@ pub async fn serve(cfg: EngineConfig, simulator: bool, shutdown: impl Future<Out
     if cfg.api.enabled {
         let (token, source) = resolve_api_token(&cfg)?;
         tracing::info!("control API token: {source}");
-        let app = router_with(engine.clone(), ApiOptions { token, files_dir: cfg.engine.data_dir.join("files"), monitor: Some(monitor.clone()) })?;
+        let app = router_with(engine.clone(), ApiOptions { token, files_dir: cfg.engine.data_dir.join("files"), monitor: Some(monitor.clone()), engine_cfg: Some(cfg.clone()) })?;
         let addr: std::net::SocketAddr = cfg.api.listen.parse().context("api.listen")?;
         let handle = axum_server::Handle::new();
         if cfg.api.tls {

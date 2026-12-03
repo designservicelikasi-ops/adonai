@@ -12,6 +12,7 @@
 //! aegisd [--config FILE] verify-model --file models/model.json
 //! aegisd [--config FILE] print-config
 //! aegisd [--config FILE] train-probability --symbol EURUSD --tf M5 [--origin broker|synthetic]
+//! aegisd [--config FILE] connector-preset --out AEGIS-connector.set [--host 192.168.1.20]   # MT5 settings file
 //! aegisd [--config FILE] pairing              # address, TLS fingerprint and token for AEGIS Desktop
 //! aegisd [--config FILE] systemd-unit [--user aegis]   # print a systemd service file (Linux)
 //! aegisd [--config FILE] service-install | service-uninstall   # Windows service (administrator)
@@ -176,6 +177,16 @@ async fn async_main(args: Args) -> anyhow::Result<()> {
         "train-probability" => {
             let c = Command::TrainProbability { symbol: args.need("symbol")?.into(), timeframe: args.tf()?, origin: args.origin()? };
             one_shot(cfg, c).await
+        }
+        "connector-preset" => {
+            let out = PathBuf::from(args.need("out")?);
+            let addr: std::net::SocketAddr = cfg.bridge.listen.parse().with_context(|| format!("bridge.listen `{}`", cfg.bridge.listen))?;
+            let text = aegis_core::connector_preset(&cfg, addr, args.opts.get("host").map(String::as_str))?;
+            std::fs::write(&out, aegis_core::encode_set_file(&text)).with_context(|| format!("writing {}", out.display()))?;
+            println!("Réglages du connecteur écrits dans {}", out.display());
+            println!("Dans MT5 : onglet Paramètres de l'EA > Charger > ce fichier (copiez-le dans MQL5/Presets pour le voir directement).");
+            println!("Ce fichier contient la clé partagée : ne le partagez pas.");
+            Ok(())
         }
         "pairing" => {
             let (token, source) = resolve_api_token(&cfg)?;

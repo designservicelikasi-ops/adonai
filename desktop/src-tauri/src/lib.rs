@@ -57,6 +57,10 @@ fn profile_path(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 fn write_private(path: &Path, content: &str) -> Result<(), String> {
+    write_private_bytes(path, content.as_bytes())
+}
+
+fn write_private_bytes(path: &Path, content: &[u8]) -> Result<(), String> {
     use std::io::Write;
     let mut o = std::fs::OpenOptions::new();
     o.write(true).create(true).truncate(true);
@@ -65,7 +69,7 @@ fn write_private(path: &Path, content: &str) -> Result<(), String> {
         use std::os::unix::fs::OpenOptionsExt;
         o.mode(0o600);
     }
-    o.open(path).and_then(|mut f| f.write_all(content.as_bytes())).map_err(err)
+    o.open(path).and_then(|mut f| f.write_all(content)).map_err(err)
 }
 
 fn connect(state: &State<AppState>, ep: Endpoint) -> Result<Value, String> {
@@ -132,6 +136,39 @@ async fn api_get(state: State<'_, AppState>, path: String) -> Result<Value, Stri
 async fn api_command(state: State<'_, AppState>, command: Value) -> Result<String, String> {
     let c = current(&state)?;
     tauri::async_runtime::spawn_blocking(move || c.command(&command).map_err(client_error)).await.map_err(err)?
+}
+
+/// Fetch the MT5 connector settings from the engine and save them, in the format MetaTrader
+/// writes (UTF-16LE with a byte-order mark), in the Downloads folder. Returns the file path.
+/// The file holds the shared key: it is created readable by the user only.
+#[tauri::command]
+async fn connector_preset_save(app: AppHandle, state: State<'_, AppState>, host: Option<String>) -> Result<String, String> {
+    let host = host.map(|h| h.trim().to_string()).filter(|h| !h.is_empty());
+    if let Some(h) = &host {
+        if h.len() > 253 || !h.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':')) {
+            return Err("adresse invalide (lettres, chiffres, « . », « - » ou « : » seulement)".into());
+        }
+    }
+    let path = match &host {
+        Some(h) => format!("/api/v1/connector-preset/{h}"),
+        None => "/api/v1/connector-preset".to_string(),
+    };
+    let c = current(&state)?;
+    let v = tauri::async_runtime::spawn_blocking(move || c.get(&path).map_err(client_error)).await.map_err(err)??;
+    let text = v.get("text").and_then(Value::as_str).ok_or("réponse du moteur sans réglages")?;
+    let name = v.get("file").and_then(Value::as_str).unwrap_or("AEGIS-connector.set");
+    if name.contains(['/', '\\']) || name.contains("..") {
+        return Err("nom de fichier refusé".into());
+    }
+    let dir = app.path().download_dir().map_err(err)?;
+    std::fs::create_dir_all(&dir).map_err(err)?;
+    let file = dir.join(name);
+    let mut bytes = vec![0xFF, 0xFE];
+    for u in text.encode_utf16() {
+        bytes.extend_from_slice(&u.to_le_bytes());
+    }
+    write_private_bytes(&file, &bytes)?;
+    Ok(file.display().to_string())
 }
 
 // ------------------------------------------------------------ local engine
@@ -252,6 +289,7 @@ pub fn run() {
             fingerprint_probe,
             api_get,
             api_command,
+            connector_preset_save,
             local_engine_status,
             local_engine_start
         ])

@@ -452,6 +452,11 @@ impl Engine {
             dv.outcome = "rejected".into();
         }
 
+        if dv.assessment.checks.iter().any(|c| c.name == "taille_position" && !c.passed) {
+            if let Some(spec) = spec.as_ref() {
+                self.note_size_refusal(symbol, spec, entry, sl);
+            }
+        }
         let summary = match dv.outcome.as_str() {
             "approved" => "AUTORISÉ".to_string(),
             "observed" => format!("observé (MONITOR){}", if dv.failures().len() > 1 { format!(" — bloquerait: {}", dv.failures().into_iter().filter(|f| !f.starts_with("mode:")).collect::<Vec<_>>().join(" ; ")) } else { String::new() }),

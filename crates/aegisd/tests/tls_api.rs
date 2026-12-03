@@ -18,7 +18,7 @@ async fn pinned_tls_api_end_to_end() {
     cfg.news.enabled = false;
     cfg.news_intel.enabled = false;
     let engine = Arc::new(start(cfg).await.unwrap());
-    let app = aegisd::router_with(engine.clone(), aegisd::ApiOptions { token: TOKEN.into(), files_dir: dir.join("files"), monitor: None }).unwrap();
+    let app = aegisd::router_with(engine.clone(), aegisd::ApiOptions { token: TOKEN.into(), files_dir: dir.join("files"), monitor: None, engine_cfg: None }).unwrap();
     aegisd::tls::install_crypto_provider();
     let files = aegisd::tls::ensure(&dir.join("tls"), &[]).unwrap();
     let rustls = axum_server::tls_rustls::RustlsConfig::from_pem_file(&files.cert, &files.key).await.unwrap();

@@ -1,13 +1,13 @@
-# Rapport de tests — AEGIS 3.0.1
+# Rapport de tests — AEGIS 3.0.2
 
-Date : 2026-12-02 (3.0.0), 2026-12-03 (3.0.1). Machine de développement : macOS 27 (Darwin 27.2), Apple Silicon (arm64),
+Date : 2026-12-02 (3.0.0), 2026-12-03 (3.0.1, puis 3.0.2 le soir). Machine de développement : macOS 27 (Darwin 27.2), Apple Silicon (arm64),
 Rust 1.100, Node 22. Seuls les résultats **observés** figurent ici ; ce qui n'a pas pu être
 exécuté est marqué **NON VÉRIFIÉ** avec la raison. Historique : 223 tests (0.2.0), 306 (0.3.0),
-348 (3.0.0), **349** (3.0.1 : test du gardien de protection ajouté).
+348 (3.0.0), 349 (3.0.1 : test du gardien de protection ajouté), **358** (3.0.2 : 9 tests ajoutés — historique, fichier .set, solde minimal, reprise de session).
 
 ## A. Tests automatisés (3.0)
 
-Commande : `./scripts/test.sh`. Résultat : **349 réussis, 0 échoué** sur macOS ; mêmes tests
+Commande : `./scripts/test.sh`. Résultat : **358 réussis, 0 échoué** sur macOS (3.0.2, 2026-12-03 soir) ; mêmes tests
 réussis par la CI sous **Windows** et **Linux** (§ D). Ignorés volontairement, lancés à part :
 tests réseau et de capacité (§ B, C).
 
@@ -127,11 +127,37 @@ Observé sur le Mac de l'utilisateur (un succès ici ne vaut pas validation sous
 Constat : l'application installée dans `/Applications` est encore la **3.0.0** (moteur sur 7878) ;
 elle n'a pas été remplacée. L'essai utilise donc le moteur 3.0.1 sur le port **7880**.
 
+## F. 3.0.2 — corrections de l'essai, vérifiées sur le Mac (2026-12-03, 21 h 20 → 22 h)
+
+Même Mac, MT5 build 6368 sous Wine 11.7, compte démo 5059844536 (50 USD, hedging) ; moteur
+3.0.2 depuis les sources (`main`, non encore étiqueté) sur 127.0.0.1:7880 en **MONITOR**
+(aucune autorisation de trading accordée, aucun ordre).
+
+| Point | Résultat | Preuve |
+|---|---|---|
+| Connecteur 1.31 : `Elapsed()` dans `AegisProtocol.mqh`, toutes les soustractions d'horloge revues (2 restantes corrigées : `ReadLineBlocking`, temps broker) | **OK** : MetaEditor 6368, 0 erreur, 0 avertissement (connecteur et self-test) | `MQL5/Experts/AEGIS/*.log` |
+| `AegisSelfTest` 1.31 lancé dans le vrai terminal (fichier de démarrage, sans clic) | **ALL PASSED** : 22 contrôles dont les 4 nouveaux cas `elapsed time` (lecture postérieure → 0, pas de débordement) | `MQL5/Logs/20261203.log`, 21:23:30 |
+| Fichier `.set` produit par `aegisd connector-preset` | **OK** : paramètres identiques (clé comprise) au fichier écrit à la main qui avait fonctionné ; **chargé par MT5** : « 7 inputs read from expert 'AEGIS\AegisConnector' set file … AEGIS-connector.set », EA démarré et connecté | journal du terminal 21:43:07 |
+| Route `GET /api/v1/connector-preset` | **OK** avec jeton ; **HTTP 401** sans jeton | `curl` sur l'API 7881 |
+| Bouton « Exporter les réglages MT5 (.set) » (desktop) | compile (`tsc`, `cargo check`) ; **NON VÉRIFIÉ** dans la fenêtre de l'application (l'application installée est la 3.0.0) | — |
+| Deux EA du même compte (celui du profil + celui chargé depuis le `.set`) | **OK** : 3 remplacements de session puis refus du doublon « deux connecteurs du même compte semblent actifs … retirez l'EA AegisConnector en double », session en place conservée ; le garde-fou reste actif tant que le doublon insiste | journal du moteur : 4 sessions acceptées, puis 25 refus du doublon (un toutes les ~5 s) de 21:43:12 à 21:45:13, session en place gardée |
+| Historique aux reconnexions | **OK** : après la première demande complète, **3 bougies** par unité de temps (H1, M30, M15, M5, M1) à chaque reconnexion, au lieu de 5 000 | journal du moteur (« 3 bougies EURUSD M1 reçues ») |
+| Alerte « solde trop petit » | **OK** à la connexion : « budget de risque 0.25 USD … le volume minimum 0.01 lot risque 0.46 USD avec un stop de 2 x ATR14 M5 et 0.16 USD avec 1.2 x ATR14 M1 (frais compris) … Solde minimal conseillé: 93 USD » | API, alertes |
+| — première version de cette alerte | **défaut trouvé en réel et corrigé** : elle n'utilisait que l'ATR M1 (0,6 pip la nuit) et concluait « ça passe », alors que les refus de l'après-midi avaient des stops de 2 à 8,5 pips (stratégies M5) ; stop typique désormais pris sur la plus grande unité de signal, et alerte ajoutée au premier vrai refus `taille_position` | table `decisions` de `data-demo-mac/aegis.db` |
+| Session unique après redémarrage | **OK** : 1 connexion, 0 refus, 0 violation de protocole | API |
+| GDELT | **OK** : premier appel différé, un seul message « HTTP 429 — nouvel essai dans 30 min (messages suivants omis) » au niveau info | journal du moteur |
+| Reprise de session du même compte quand l'ancienne n'est pas libérée | **TESTÉ** par `same_account_reconnection_replaces_the_session_and_fetches_only_missing_history` (simulateur) ; en réel, observé seulement dans le cas des deux EA | `crates/aegis-core/tests/e2e.rs` |
+
+Tests automatisés ajoutés : `engine::history_tests` (2), `preset::tests` (3), `balance::tests` (3),
+`same_account_reconnection_…` (e2e), et l'essai « second terminal » d'`unauthenticated_…` porte
+désormais sur un **autre compte**.
+
 ## E bis. NON VÉRIFIÉ
 
 | Élément | Raison | Procédure |
 |---|---|---|
-| Connecteur 1.30 attaché à un graphique ; scénario DÉMO en 14 étapes | en cours sur Mac (voir § E) ; Windows pas encore essayé | `docs/MT5_GUIDE.md` |
+| Scénario DÉMO, étapes 5 à 14, et remise du stop 3.0.1 | aucune stratégie validée, solde démo 50 USD (voir § E, F) ; Windows pas encore essayé | `docs/MT5_GUIDE.md` |
+| Bouton « Exporter les réglages MT5 (.set) » dans la fenêtre du desktop | application 3.0.2 non installée sur le Mac | installer la 3.0.2, *Terminal MT5* → Exporter |
 | Stratégies tick et modèles sur données réelles | aucune donnée tick réelle collectée | collecter, backtester (`docs/BACKTEST_GUIDE.md`) |
 | GDELT, Trading Economics, FMP en réel | limite de fréquence ; aucune clé | `docs/NEWS_SETUP.md` |
 | Fenêtre native du desktop 3.0, raccourcis au clavier natif | contrôle fait dans Chrome (aperçu) | ouvrir l'application installée |

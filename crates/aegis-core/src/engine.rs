@@ -140,6 +140,16 @@ pub(crate) struct Engine {
     pub model_error: Option<String>,
     pub last_backtest: Option<BacktestDetail>,
     pub history_buf: HashMap<(String, Timeframe), Vec<Candle>>,
+    /// Series whose full history was already requested from the current account during this
+    /// run: later connections only ask for the bars after the last one known.
+    pub history_full: HashSet<(String, Timeframe)>,
+    /// Login and server of the last terminal session (kept after a disconnection).
+    pub conn_account: Option<(i64, String)>,
+    /// Balance at which the "account too small for this instrument" check last ran, and
+    /// whether it then reported a problem (symbol -> (balance, too small)).
+    pub balance_checked: HashMap<String, (f64, bool)>,
+    /// Balance at which a real `taille_position` refusal was last reported, per symbol.
+    pub size_refusal_reported: HashMap<String, f64>,
     pub logs: VecDeque<LogLine>,
     pub cache: Cache,
     pub db_ok: bool,
@@ -376,6 +386,10 @@ pub async fn start(cfg: EngineConfig) -> anyhow::Result<EngineHandle> {
         model_error: None,
         last_backtest: None,
         history_buf: HashMap::new(),
+        history_full: HashSet::new(),
+        conn_account: None,
+        balance_checked: HashMap::new(),
+        size_refusal_reported: HashMap::new(),
         logs: VecDeque::new(),
         cache: Cache { dirty: true, ..Default::default() },
         db_ok: true,
@@ -648,6 +662,11 @@ impl Engine {
                 if self.accounting.as_ref().is_some_and(|a| a.login != info.login) {
                     self.set_mode(Mode::Monitor, "compte différent du précédent").await;
                 }
+                // Another account or broker server: its full history is requested again.
+                if self.conn_account.as_ref().is_some_and(|(l, s)| *l != info.login || *s != info.server) {
+                    self.history_full.clear();
+                }
+                self.conn_account = Some((info.login, info.server.clone()));
                 self.audit("bridge", "terminal_connected", json!({ "peer": peer, "terminal": info.terminal, "login": info.login, "server": info.server, "trade_mode": info.trade_mode.as_str() })).await;
                 self.log("info", "bridge", format!(
                     "{} connecté: compte {} sur {} ({})",
@@ -699,7 +718,10 @@ impl Engine {
                 self.market.register_symbol(&spec.symbol, spec.point);
                 let tfs = self.market.config().timeframes.clone();
                 for tf in tfs {
-                    let _ = self.send_raw(Body::HistoryReq { symbol: spec.symbol.clone(), tf: tf.as_str().into(), count: self.cfg.engine.history_bars });
+                    let last = self.market.candles_tail(&spec.symbol, tf, 1).first().map(|c| c.open_ts);
+                    let full = self.history_full.insert((spec.symbol.clone(), tf));
+                    let count = history_count(self.cfg.engine.history_bars, full, last, tf, now);
+                    let _ = self.send_raw(Body::HistoryReq { symbol: spec.symbol.clone(), tf: tf.as_str().into(), count });
                 }
                 if first {
                     self.log("info", "market", format!("instrument {} enregistré", spec.symbol));
@@ -846,6 +868,70 @@ impl Engine {
         if dd >= max_dd && !self.risk.kill_state().active {
             self.engage_kill(&format!("drawdown maximal atteint: {dd:.2} % (limite {max_dd:.2} %)"), "system").await;
         }
+        self.check_small_balance();
+    }
+
+    /// Alert once per instrument, and again when the balance changes, if the minimum volume
+    /// with a strategy stop risks more than the per-trade budget (every entry would then be
+    /// refused with `taille_position`). Runs as soon as ATR(14) is known on the first signal
+    /// timeframe.
+    fn check_small_balance(&mut self) {
+        let Some(a) = self.account.clone() else { return };
+        let Some(tf) = self.cfg.engine.signal_timeframes.first().copied() else { return };
+        // Tightest stop on the smallest signal timeframe, typical stop on the largest one: the
+        // strategies of every signal timeframe must be able to trade.
+        let Some(big_tf) = self.cfg.engine.signal_timeframes.iter().max().copied() else { return };
+        let symbols: Vec<String> = self.specs.keys().filter(|s| self.symbol_allowed(s)).cloned().collect();
+        for symbol in symbols {
+            if let Some((bal, _)) = self.balance_checked.get(&symbol) {
+                if (bal - a.balance).abs() <= 0.005 * bal.abs().max(1.0) {
+                    continue;
+                }
+            }
+            let atr_of = |t: Timeframe| {
+                let candles = self.market.candles_tail(&symbol, t, crate::balance::ATR_PERIOD + 1);
+                aegis_market::indicators::atr(&candles, crate::balance::ATR_PERIOD).zip(candles.last().map(|c| c.close))
+            };
+            let (Some((atr_small, price)), Some((atr_big, _))) = (atr_of(tf), atr_of(big_tf)) else { continue };
+            let Some(spec) = self.specs.get(&symbol).cloned() else { continue };
+            let found = crate::balance::small_balance(&spec, self.risk.config(), a.equity, price, atr_small, atr_big);
+            let was = self.balance_checked.insert(symbol.clone(), (a.balance, found.is_some())).map(|(_, f)| f);
+            let cur = &a.currency;
+            match found {
+                Some(r) => self.alert("warning", "risk", format!(
+                    "solde trop petit pour {symbol}: budget de risque {:.2} {cur} par transaction ({} % de {:.2} {cur}), mais le volume minimum {} lot risque {:.2} {cur} avec un stop de {} x ATR{} {big_tf} et {:.2} {cur} avec {} x ATR{} {tf} (frais compris). {} Solde minimal conseillé: {:.0} {cur} ({:.0} {cur} pour les stratégies au stop le plus serré).",
+                    r.budget, self.risk.config().risk_per_trade_pct, a.equity, spec.volume_min,
+                    r.min_risk_typical, crate::balance::TYPICAL_SL_ATR, crate::balance::ATR_PERIOD,
+                    r.min_risk_tight, crate::balance::TIGHTEST_SL_ATR, crate::balance::ATR_PERIOD,
+                    if r.blocks_all { "Aucune entrée ne pourra être ouverte (refus taille_position)." } else { "La plupart des entrées seront refusées (taille_position)." },
+                    r.needed_typical.ceil(), r.needed_tight.ceil()
+                )),
+                None if was == Some(true) => self.log("info", "risk", format!("solde suffisant pour le volume minimum sur {symbol}")),
+                None => {}
+            }
+        }
+    }
+
+    /// A real signal was refused because the minimum volume with ITS stop exceeds the risk
+    /// budget: say it once per instrument and balance, with the balance that stop needs.
+    pub(crate) fn note_size_refusal(&mut self, symbol: &str, spec: &SymbolSpec, entry: f64, sl: f64) {
+        let Some(a) = self.account.clone() else { return };
+        if self.size_refusal_reported.get(symbol).is_some_and(|b| (b - a.balance).abs() <= 0.005 * b.abs().max(1.0)) {
+            return;
+        }
+        let cfg = self.risk.config().clone();
+        let risk = spec.volume_min * aegis_risk::per_lot_loss(spec, &cfg, entry, sl);
+        if !(risk > 0.0 && cfg.risk_per_trade_pct > 0.0) {
+            return;
+        }
+        self.size_refusal_reported.insert(symbol.to_string(), a.balance);
+        let needed = risk / (cfg.risk_per_trade_pct / 100.0);
+        let pips = (entry - sl).abs() / (spec.point * if spec.digits == 3 || spec.digits == 5 { 10.0 } else { 1.0 });
+        let cur = &a.currency;
+        self.alert("warning", "risk", format!(
+            "signal sur {symbol} refusé faute de solde (taille_position): avec son stop de {pips:.1} pips, le volume minimum {} lot risque {risk:.2} {cur} (frais compris) pour un budget de {:.2} {cur} ({} % de {:.2} {cur}). Solde nécessaire pour ce stop: {:.0} {cur}. Alerte répétée seulement si le solde change.",
+            spec.volume_min, a.equity * cfg.risk_per_trade_pct / 100.0, cfg.risk_per_trade_pct, a.equity, needed.ceil()
+        ));
     }
 
     pub(crate) async fn persist_accounting(&mut self) {
@@ -1371,5 +1457,47 @@ impl Engine {
         self.model = Some(LoadedModel { monitor: ModelMonitor::new(&artifact), artifact, path: path.display().to_string(), gate });
         self.model_error = None;
         Ok(msg)
+    }
+}
+
+/// Number of bars to ask the terminal for one series. The full depth the first time in a run
+/// (or for a series without any bar); afterwards only the bars since the last one known, plus
+/// two (the last known bar may have been incomplete, and the bar being formed). Connector 1.30
+/// reconnecting every ~5 s under Wine made the engine re-request 5 000 bars per series each
+/// time (2 205 "bougies reçues" messages in 75 s).
+pub(crate) fn history_count(max: u32, full: bool, last_open_ts: Option<i64>, tf: Timeframe, now: i64) -> u32 {
+    match last_open_ts {
+        Some(last) if !full => {
+            let missing = (now - last).max(0) / tf.millis() + 2;
+            missing.clamp(2, max.max(2) as i64) as u32
+        }
+        _ => max,
+    }
+}
+
+#[cfg(test)]
+mod history_tests {
+    use super::history_count;
+    use aegis_types::Timeframe;
+
+    #[test]
+    fn first_request_of_a_run_asks_for_the_full_depth() {
+        assert_eq!(history_count(5000, true, Some(1_000_000), Timeframe::M1, 1_060_000), 5000);
+        assert_eq!(history_count(5000, false, None, Timeframe::M1, 1_060_000), 5000);
+    }
+
+    #[test]
+    fn reconnection_asks_only_for_the_missing_bars() {
+        let last: i64 = 1_800_000_000_000; // a whole minute
+        // reconnected 5 s later: the last known bar and the one being formed
+        assert_eq!(history_count(5000, false, Some(last), Timeframe::M1, last + 5_000), 2);
+        // 10 minutes of M1 missing
+        assert_eq!(history_count(5000, false, Some(last), Timeframe::M1, last + 600_000), 12);
+        // H1 after 10 minutes
+        assert_eq!(history_count(5000, false, Some(last), Timeframe::H1, last + 600_000), 2);
+        // never more than the configured depth, never less than 2
+        assert_eq!(history_count(5000, false, Some(last), Timeframe::M1, last + 30 * 86_400_000), 5000);
+        assert_eq!(history_count(5000, false, Some(last + 60_000), Timeframe::M1, last), 2);
+        assert_eq!(history_count(1, false, Some(last), Timeframe::M1, last + 600_000), 2);
     }
 }

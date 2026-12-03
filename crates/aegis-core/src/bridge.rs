@@ -2,16 +2,20 @@
 //!
 //! One terminal at a time. Nothing a peer sends reaches the engine before the
 //! handshake succeeded, and any protocol violation closes the connection.
+//!
+//! A new authenticated connection from the SAME account and broker server replaces the
+//! current session (the terminal reconnected before its previous socket was released, as
+//! seen with MT5 under Wine); another account is refused while a session is active.
 
 use aegis_protocol::io::{write_frame, FrameReader};
 use aegis_protocol::{server_accept, Body, HelloInfo, NonceCache, ProtoError};
 use aegis_types::now_ms;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::BufReader;
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{mpsc, Mutex};
+use tokio::sync::{mpsc, Mutex, Notify};
 
 #[derive(Debug)]
 pub enum BridgeEvent {
@@ -31,6 +35,27 @@ pub struct BridgeConfig {
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 const HEARTBEAT_EVERY: Duration = Duration::from_secs(2);
+/// Connections allowed to be in the handshake at the same time (unauthenticated peers).
+const MAX_PENDING_HANDSHAKES: usize = 4;
+/// How long a replacing connection waits for the previous session to be released.
+const TAKEOVER_WAIT: Duration = Duration::from_secs(5);
+/// Two connectors of the same account running at once would replace each other forever:
+/// beyond this many replacements within `TAKEOVER_WINDOW_MS`, a new connection is refused
+/// and the current session is kept.
+const MAX_TAKEOVERS: usize = 3;
+const TAKEOVER_WINDOW_MS: i64 = 60_000;
+
+/// The session currently attached to the engine.
+struct Active {
+    conn: u64,
+    login: i64,
+    server: String,
+    /// Wakes the session's loop so it closes (replaced by a newer connection).
+    stop: Arc<Notify>,
+}
+
+/// The active session and the times of the recent replacements.
+type ActiveSlot = Arc<std::sync::Mutex<(Option<Active>, std::collections::VecDeque<i64>)>>;
 
 /// Accept loop. `outbound` carries the engine's messages for the active terminal.
 pub async fn serve(
@@ -41,7 +66,8 @@ pub async fn serve(
 ) {
     let outbound = Arc::new(Mutex::new(outbound));
     let nonces = Arc::new(Mutex::new(NonceCache::new(cfg.max_skew_ms)));
-    let busy = Arc::new(AtomicBool::new(false));
+    let active: ActiveSlot = Arc::new(std::sync::Mutex::new((None, std::collections::VecDeque::new())));
+    let pending = Arc::new(AtomicUsize::new(0));
     let mut next_conn = 0u64;
     loop {
         let (stream, addr) = match listener.accept().await {
@@ -53,19 +79,53 @@ pub async fn serve(
             }
         };
         let peer = addr.to_string();
-        if busy.swap(true, Ordering::SeqCst) {
-            let _ = events.send(BridgeEvent::Refused { peer, reason: "un terminal est déjà connecté".into() }).await;
+        if pending.fetch_add(1, Ordering::SeqCst) >= MAX_PENDING_HANDSHAKES {
+            pending.fetch_sub(1, Ordering::SeqCst);
+            let _ = events.send(BridgeEvent::Refused { peer, reason: "trop de connexions en cours d'identification".into() }).await;
             continue; // dropping the stream closes it
         }
         next_conn += 1;
-        let (conn, cfg, events, outbound, nonces, busy) = (next_conn, cfg.clone(), events.clone(), outbound.clone(), nonces.clone(), busy.clone());
+        let (conn, cfg, events, outbound, nonces, active, pending) =
+            (next_conn, cfg.clone(), events.clone(), outbound.clone(), nonces.clone(), active.clone(), pending.clone());
         tokio::spawn(async move {
-            connection(conn, stream, peer, cfg, events, outbound, nonces).await;
-            busy.store(false, Ordering::SeqCst);
+            connection(conn, stream, peer, cfg, events, outbound, nonces, active, pending).await;
         });
     }
 }
 
+/// Decrements the pending-handshake counter exactly once, whatever path the handshake takes.
+struct PendingGuard(Option<Arc<AtomicUsize>>);
+
+impl PendingGuard {
+    fn release(&mut self) {
+        if let Some(p) = self.0.take() {
+            p.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+}
+
+impl Drop for PendingGuard {
+    fn drop(&mut self) {
+        self.release();
+    }
+}
+
+/// Clears the active slot when the session that owns it ends.
+struct ActiveGuard {
+    conn: u64,
+    slot: ActiveSlot,
+}
+
+impl Drop for ActiveGuard {
+    fn drop(&mut self) {
+        let mut a = self.slot.lock().unwrap_or_else(|e| e.into_inner());
+        if a.0.as_ref().is_some_and(|a| a.conn == self.conn) {
+            a.0 = None;
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 async fn connection(
     conn: u64,
     stream: TcpStream,
@@ -74,7 +134,10 @@ async fn connection(
     events: mpsc::Sender<BridgeEvent>,
     outbound: Arc<Mutex<mpsc::Receiver<Body>>>,
     nonces: Arc<Mutex<NonceCache>>,
+    active: ActiveSlot,
+    pending: Arc<AtomicUsize>,
 ) {
+    let mut pending = PendingGuard(Some(pending));
     let _ = stream.set_nodelay(true);
     let (rd, mut wr) = stream.into_split();
     let mut rd = FrameReader::new(BufReader::new(rd));
@@ -95,11 +158,62 @@ async fn connection(
         // The peer learns nothing about why it was refused.
         Err(e) => return refuse(&events, peer, &format!("identification refusée: {e}")).await,
     };
+
+    // ---- one session at a time: the same account replaces its previous session.
+    let stop = Arc::new(Notify::new());
+    let taken: Result<(), String> = {
+        let mut guard = active.lock().unwrap_or_else(|e| e.into_inner());
+        let (slot, recent) = &mut *guard;
+        let now = now_ms();
+        while recent.front().is_some_and(|t| now - t > TAKEOVER_WINDOW_MS) {
+            recent.pop_front();
+        }
+        match slot.as_ref() {
+            Some(cur) if cur.login != info.login || cur.server != info.server => {
+                Err(format!("un terminal est déjà connecté (compte {} sur {})", cur.login, cur.server))
+            }
+            Some(_) if recent.len() >= MAX_TAKEOVERS => {
+                // Every new attempt of the duplicate keeps the guard on; it lifts 60 s after
+                // the duplicate stopped trying.
+                recent.push_back(now);
+                while recent.len() > 4 * MAX_TAKEOVERS {
+                    recent.pop_front();
+                }
+                Err(format!(
+                    "deux connecteurs du même compte semblent actifs (sessions remplacées {} fois en {} s) : retirez l'EA AegisConnector en double",
+                    MAX_TAKEOVERS,
+                    TAKEOVER_WINDOW_MS / 1000
+                ))
+            }
+            cur => {
+                if let Some(cur) = cur {
+                    cur.stop.notify_one();
+                    recent.push_back(now);
+                }
+                *slot = Some(Active { conn, login: info.login, server: info.server.clone(), stop: stop.clone() });
+                Ok(())
+            }
+        }
+    };
+    if let Err(why) = taken {
+        return refuse(&events, peer, &why).await;
+    }
+    let _active_guard = ActiveGuard { conn, slot: active.clone() };
+    pending.release();
+    // The previous session (if any) releases the outbound queue once it has reported its end.
+    let mut outbound = match tokio::time::timeout(TAKEOVER_WAIT, outbound.lock()).await {
+        Ok(o) => o,
+        Err(_) => return refuse(&events, peer, "la session précédente ne se libère pas").await,
+    };
+    // Replaced again while waiting: give up silently, the newer connection takes over.
+    let still_ours = active.lock().unwrap_or_else(|e| e.into_inner()).0.as_ref().map(|a| a.conn) == Some(conn);
+    if !still_ours {
+        return refuse(&events, peer, "remplacée par une connexion plus récente du même compte").await;
+    }
     if write_frame(&mut wr, &welcome).await.is_err() {
         return refuse(&events, peer, "écriture impossible pendant l'identification").await;
     }
 
-    let mut outbound = outbound.lock().await;
     // Anything queued while no terminal was connected is stale: discard it.
     while outbound.try_recv().is_ok() {}
     if events.send(BridgeEvent::Connected { conn, info, peer }).await.is_err() {
@@ -150,6 +264,10 @@ async fn connection(
                     None => break ("moteur arrêté".to_string(), false),
                 }
             }
+            _ = stop.notified() => {
+                let _ = send(&mut session, &mut wr, Body::Bye { reason: "replaced by a new connection of the same account".into() }).await;
+                break ("remplacée par une nouvelle connexion du même compte".to_string(), false);
+            }
             _ = heartbeat.tick() => {
                 if now_ms() - last_rx > cfg.peer_timeout_ms {
                     break (format!("terminal silencieux depuis plus de {} s", cfg.peer_timeout_ms / 1000), false);
@@ -184,3 +302,4 @@ fn describe(e: &ProtoError) -> String {
         other => other.to_string(),
     }
 }
+

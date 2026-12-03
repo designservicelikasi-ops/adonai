@@ -1,5 +1,37 @@
 # Historique des versions
 
+## 3.0.2 — 2026-12-03 (corrections de l'essai MT5 DÉMO sur Mac)
+
+Issues du premier essai sur un vrai terminal MetaTrader 5 (compte démo, Mac, MT5 sous Wine ;
+rapport : TEST_REPORT.md § E et F).
+
+- **Connecteur MQL5 1.31** : plus de fausse coupure « engine silent for more than 10 s »
+  toutes les ~5 s (soustraction non signée d'horloges : une lecture postérieure à `now`
+  donnait une durée immense, constaté sous Wine). Toutes les durées passent par `Elapsed()`
+  (déplacée dans `AegisProtocol.mqh`) ; 4 cas ajoutés à `AegisSelfTest` ; envoi partiel repris ;
+  fermeture par le moteur détectée pendant l'attente du `welcome`. Protocole inchangé (1.3).
+- **Fichier de réglages MT5 (`.set`) produit par AEGIS** : la clé partagée ne se colle pas dans
+  MT5 sous Wine. Commande `aegisd connector-preset --out FICHIER.set [--host ADRESSE]`, route
+  `GET /api/v1/connector-preset[/<hôte>]` (jeton requis) et bouton « Exporter les réglages MT5
+  (.set) » dans *Terminal MT5* (fichier dans Téléchargements, lisible par l'utilisateur seul).
+  Format MetaTrader (UTF-16LE + BOM) ; `InpAllowRealAccount=false` toujours.
+- **Reconnexion du même compte** : une nouvelle connexion authentifiée du même compte et du même
+  serveur remplace la session précédente (`bye` envoyé à l'ancienne) au lieu d'être refusée
+  (« un terminal est déjà connecté »). Un autre compte reste refusé. Deux connecteurs du même
+  compte : après 3 remplacements en 60 s, le nouveau venu est refusé (« retirez l'EA
+  AegisConnector en double »). Au plus 4 connexions en cours d'identification.
+- **Historique incrémental** : l'historique complet (`history_bars`) n'est demandé qu'une fois
+  par instrument, unité de temps et compte pendant l'exécution du moteur ; ensuite seulement
+  les bougies postérieures à la dernière connue (+ 2). Avant : 5 000 bougies par unité de temps
+  à chaque reconnexion.
+- **Alerte « solde trop petit »** : à la connexion du compte et à chaque changement de solde,
+  quand le volume minimum avec un stop de 2 × ATR14 (plus grande unité de signal) risque plus
+  que le budget par transaction, avec le solde minimal conseillé ; et au premier vrai refus
+  `taille_position`, chiffrée avec le stop du signal.
+- **GDELT** : premier appel 60 s après le démarrage, attente doublée à chaque HTTP 429
+  (plafond 6 h), un seul message au niveau info.
+- Documentation : `docs/MT5_GUIDE.md` (MT5 sur Mac/Wine, fichier `.set`, solde minimal).
+
 ## 3.0.1 — 2026-12-03 (correctif)
 
 - **Gardien de protection** : une seule réinstallation de stop en cours par position. Avant, chaque

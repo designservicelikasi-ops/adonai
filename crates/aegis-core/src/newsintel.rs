@@ -155,7 +155,7 @@ impl Engine {
                     enabled: c.enabled && self.cfg.news_intel.enabled,
                     state: if c.enabled && self.cfg.news_intel.enabled { "pending".into() } else { "disabled".into() },
                     key_env: c.key_env.clone(),
-                    next_due_ms: now,
+                    next_due_ms: now + first_delay_ms(c),
                     ..Default::default()
                 },
             );
@@ -273,19 +273,28 @@ impl Engine {
                 let label = e.label();
                 let (state, delay) = match &e {
                     FetchError::ConfigurationRequired(_) => ("configuration_required", 6 * 3_600_000),
-                    FetchError::RateLimited(_) => ("rate_limited", refresh * 2),
+                    FetchError::RateLimited(_) => ("rate_limited", -1),
                     FetchError::Refused(_) => ("refused", 6 * 3_600_000),
                     _ => ("error", 0),
                 };
                 let first = self.news_intel.statuses.get(&id).map(|s| s.last_error.as_deref() != Some(label.as_str())).unwrap_or(true);
                 if let Some(s) = self.news_intel.statuses.get_mut(&id) {
                     s.failures += 1;
-                    let backoff = if delay > 0 { delay } else { (refresh * 2i64.pow(s.failures.min(5))).min(6 * 3_600_000) };
+                    let backoff = match delay {
+                        d if d > 0 => d,
+                        // Rate limited: wait longer after each refusal (2, 4, 8, 16 x the period).
+                        d if d < 0 => (refresh * 2i64.pow(s.failures.min(4))).min(6 * 3_600_000),
+                        _ => (refresh * 2i64.pow(s.failures.min(5))).min(6 * 3_600_000),
+                    };
                     s.state = state.into();
                     s.last_error = Some(label.clone());
                     s.next_due_ms = now + backoff;
                 }
-                if first && state != "configuration_required" {
+                if first && state == "rate_limited" {
+                    // Not a fault of AEGIS nor of the source: said once, without a warning.
+                    let wait = self.news_intel.statuses.get(&id).map(|s| (s.next_due_ms - now) / 60_000).unwrap_or(0);
+                    self.log("info", "news", format!("source {}: {label} — nouvel essai dans {wait} min (messages suivants omis)", c.name));
+                } else if first && state != "configuration_required" {
                     self.log("warn", "news", format!("source {}: {label}", c.name));
                 }
             }
@@ -540,5 +549,15 @@ mod tests {
         assert!(r.spread_ratio.unwrap() > 2.5 && r.activity_ratio.unwrap() > 1.5);
         // no tick before publication: nothing is claimed
         assert!(measure_reaction(&c, "EURUSD", 0.00001, &ticks[300..]).is_none());
+    }
+}
+
+/// Delay before a connector's first request after the engine starts. GDELT refuses (HTTP 429)
+/// an address that queried it a few seconds earlier: a restart, or another AEGIS engine on the
+/// same machine (seen during the 2026-12-03 demo test), got a 429 on the very first request.
+fn first_delay_ms(c: &ConnectorConfig) -> i64 {
+    match c.kind {
+        aegis_news::intel::ConnectorKind::Gdelt => 60_000,
+        _ => 0,
     }
 }
