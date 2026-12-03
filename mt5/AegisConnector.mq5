@@ -10,7 +10,7 @@
 //| Compiled by the CI (MetaEditor); validate on a DEMO account first.|
 //+------------------------------------------------------------------+
 #property copyright "AEGIS"
-#property version   "1.30"
+#property version   "1.31"
 #property strict
 #property description "AEGIS connector: authenticated bridge to the AEGIS risk engine."
 
@@ -113,7 +113,7 @@ int OnInit()
      }
    UpdateServerOffset();
    EventSetMillisecondTimer(MathMax(50, InpTimerMs));
-   Print("AEGIS connector started; engine ", InpHost, ":", InpPort, "; account type: ", TradeModeName());
+   Print("AEGIS connector 1.31 started; engine ", InpHost, ":", InpPort, "; account type: ", TradeModeName());
    return INIT_SUCCEEDED;
   }
 
@@ -128,6 +128,14 @@ void OnDeinit(const int reason)
 //+------------------------------------------------------------------+
 //| Transport                                                        |
 //+------------------------------------------------------------------+
+// Milliseconds elapsed between two GetTickCount64() readings. A reading taken AFTER `now`
+// (e.g. g_last_rx_ms updated while frames were read) counts as 0 instead of wrapping around
+// to a huge unsigned value (1.30: false "engine silent for more than 10 s" under Wine).
+ulong Elapsed(const ulong now, const ulong since)
+  {
+   return now > since ? now - since : 0;
+  }
+
 void Disconnect(const string why)
   {
    if(g_socket != INVALID_HANDLE)
@@ -150,11 +158,30 @@ bool SendRaw(const string frame)
    int len = ArraySize(bytes);
    if(len <= 0 || len > AEGIS_MAX_FRAME)
       return false;
-   int sent = SocketSend(g_socket, bytes, len);
-   if(sent != len)
+   //--- SocketSend may write only part of a large frame (full send buffer, observed under
+   //--- Wine): send the rest instead of treating it as a failure.
+   int done = 0;
+   ulong start = GetTickCount64();
+   while(done < len)
      {
-      Disconnect("send failed");
-      return false;
+      uchar rest[];
+      ArrayCopy(rest, bytes, 0, done, len - done);
+      int sent = SocketSend(g_socket, rest, len - done);
+      if(sent < 0 || !SocketIsConnected(g_socket))
+        {
+         Disconnect("send failed, error " + IntegerToString(GetLastError()));
+         return false;
+        }
+      done += sent;
+      if(done < len)
+        {
+         if(Elapsed(GetTickCount64(), start) > 5000)
+           {
+            Disconnect("send failed (engine not reading for 5 s)");
+            return false;
+           }
+         Sleep(1);
+        }
      }
    return true;
   }
@@ -180,6 +207,8 @@ bool ReadLineBlocking(string &line, const uint timeout_ms)
       uint avail = SocketIsReadable(g_socket);
       if(avail == 0)
         {
+         if(!SocketIsConnected(g_socket))
+            return false;   // closed by the engine (e.g. previous session not yet released)
          Sleep(10);
          continue;
         }
@@ -223,7 +252,7 @@ bool Connect()
    string hello = JStr("t", "hello") + "," + JStr("nonce", nonce) + "," + JStr("terminal", "mt5") + "," +
                   JInt("login", AccountInfoInteger(ACCOUNT_LOGIN)) + "," + JStr("server", AccountInfoString(ACCOUNT_SERVER)) + "," +
                   JStr("trade_mode", TradeModeName()) + "," +
-                  JStr("build", "AegisConnector 1.30 / MT5 build " + IntegerToString(TerminalInfoInteger(TERMINAL_BUILD)));
+                  JStr("build", "AegisConnector 1.31 / MT5 build " + IntegerToString(TerminalInfoInteger(TERMINAL_BUILD)));
    if(!SendRaw(AegisSealFrame(g_psk, "hello-" + nonce, NowMs(), 0, "", hello)))
       return false;
 
@@ -833,7 +862,7 @@ void OnTimer()
    ulong now = GetTickCount64();
    if(!g_session)
      {
-      if(now - g_last_connect_ms < 3000)
+      if(Elapsed(now, g_last_connect_ms) < 3000)
          return;
       g_last_connect_ms = now;
       Connect();
@@ -847,17 +876,18 @@ void OnTimer()
    ReadFrames();
    if(!g_session)
       return;
-   if(now - g_last_rx_ms > 10000)
+   now = GetTickCount64();
+   if(Elapsed(now, g_last_rx_ms) > 10000)
      {
       Disconnect("engine silent for more than 10 s");
       return;
      }
    SendTicks();
-   if(now - g_last_account_ms >= 1000)
+   if(Elapsed(now, g_last_account_ms) >= 1000)
       SendAccount();
-   if(g_snapshot_dirty || now - g_last_snapshot_ms >= 2000)
+   if(g_snapshot_dirty || Elapsed(now, g_last_snapshot_ms) >= 2000)
       SendSnapshot();
-   if(now - g_last_heartbeat_ms >= 2000)
+   if(Elapsed(now, g_last_heartbeat_ms) >= 2000)
      {
       g_last_heartbeat_ms = now;
       UpdateServerOffset();
