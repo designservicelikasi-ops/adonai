@@ -1,13 +1,13 @@
-# Rapport de tests — AEGIS 3.0.0
+# Rapport de tests — AEGIS 3.0.1
 
-Date : 2026-12-02. Machine de développement : macOS 27 (Darwin 27.2), Apple Silicon (arm64),
+Date : 2026-12-02 (3.0.0), 2026-12-03 (3.0.1). Machine de développement : macOS 27 (Darwin 27.2), Apple Silicon (arm64),
 Rust 1.100, Node 22. Seuls les résultats **observés** figurent ici ; ce qui n'a pas pu être
 exécuté est marqué **NON VÉRIFIÉ** avec la raison. Historique : 223 tests (0.2.0), 306 (0.3.0),
-**348** (3.0.0).
+348 (3.0.0), **349** (3.0.1 : test du gardien de protection ajouté).
 
 ## A. Tests automatisés (3.0)
 
-Commande : `./scripts/test.sh`. Résultat : **348 réussis, 0 échoué** sur macOS ; mêmes tests
+Commande : `./scripts/test.sh`. Résultat : **349 réussis, 0 échoué** sur macOS ; mêmes tests
 réussis par la CI sous **Windows** et **Linux** (§ D). Ignorés volontairement, lancés à part :
 tests réseau et de capacité (§ B, C).
 
@@ -69,24 +69,40 @@ avec les réponses réelles du moteur (mode aperçu) ; 13 sources connectées su
 
 ## D. CI GitHub de la 3.0
 
-Exécution **47057963649** (2026-12-03, commit `f4bbd8d`, branche `aegis-3.0`) — résultats observés :
+**3.0.1** — exécution **47086498732** (2026-12-03, commit `2e51d19`) — résultats observés :
 
 | Job | Résultat | Ce qui a été observé |
 |---|---|---|
-| test (ubuntu-22.04) | réussi | 348 tests réussis, 0 échec (`test-ubuntu-22.04.log`) |
-| test (windows-latest) | réussi | 348 tests réussis, 0 échec (`test-windows-latest.log`) |
-| test (macos-14) | annulé | runner refusé par GitHub pour ce compte (connu) ; tests macOS faits en local (348 réussis) |
-| server linux-x64 / windows-x64 | réussi | `aegisd` 3.0.0 compilé, démarré : `/health` → `{"status":"ok","version":"3.0.0"}`, fiche d'appairage produite |
-| desktop linux-x64 | réussi | AppImage, .deb, .rpm produits ; .deb **installé puis désinstallé** sur le runner |
-| desktop windows-x64 | réussi | .exe (NSIS) et 2 .msi produits ; installation **réelle** (`aegis-desktop.exe`, `aegisd.exe` présents) puis désinstallation |
-| mql5 | réussi | MetaEditor : `AegisConnector.mq5` et `AegisSelfTest.mq5` → 0 erreur, 0 avertissement |
+| test (ubuntu-22.04) | réussi | 349 tests réussis, 0 échec |
+| test (windows-latest) | réussi | 349 tests réussis, 0 échec |
+| test (macos-14) | annulé | runner refusé par GitHub pour ce compte ; tests macOS faits en local (349 réussis) |
+| server linux-x64 / windows-x64 | réussi | `aegisd` démarré avec le simulateur : `/health` → `{"status":"ok","version":"3.0.1"}` |
+| desktop linux-x64 | réussi | `.deb` installé puis retiré (moteur absent ensuite) ; `.rpm` installé dans Fedora 40, moteur lancé, retiré ; AppImage extraite, moteur et application présents, moteur lancé |
+| desktop windows-x64 | réussi | `.exe` NSIS installé, moteur lancé, désinstallé (fichiers retirés) ; `.msi` en-US et fr-FR : chacun installé (code 0), moteur lancé, désinstallé, fichiers retirés |
+| mql5 | réussi | `AegisConnector.mq5`, `AegisSelfTest.mq5` → 0 erreur, 0 avertissement |
 
-Sommes SHA-256 des installateurs vérifiées après téléchargement (`shasum -c` : OK).
+Sommes SHA-256 des installateurs vérifiées après téléchargement (`shasum -c` : OK). macOS
+(local) : dmg vérifié par `hdiutil verify`, moteur embarqué démarré : `/health` → ok, 3.0.1.
 
-Exécutions précédentes (46961645613 → 46974617392) : échecs de délais différents à chaque fois
-dans les tests de bout en bout. L'exécution témoin sur la 0.3.0 (46975971364) a échoué de la même
-façon sous Linux : cause = 29 tests de bout en bout lancés en parallèle sur 2 cœurs. Correctif :
-la CI exécute les tests d'`aegis-core` un à la fois (aucun test retiré).
+Stabilité (commits `403ccb4` puis `2e51d19`, même code de tests) : trois exécutions
+complètes consécutives entièrement vertes sous Windows et Linux (47084152060, 47084173444,
+47086498732).
+
+**Ce qui faisait échouer la CI**, établi à partir des journaux et reproduit en local :
+1. 29 tests de bout en bout en parallèle sur des runners à 2 cœurs (la 0.3.0 échouait pareil,
+   exécution témoin 46975971364) → `aegis-core` testé un test à la fois.
+2. Machine lente : la hausse scriptée (1 pip par tick) dépassait la tolérance de prix et le
+   simulateur refusait l'ordre (10004). Prouvé par une trace dans le simulateur : chaque échec du
+   test « accusé perdu » correspondait à un refus caché, et le moteur concluait à juste titre
+   « non exécuté ». Tolérance élargie dans les tests ; le test vérifie qu'aucun ordre déclaré non
+   exécuté n'est sur le compte.
+3. Hausse scriptée pouvant partir avant que le test ait armé le moteur → simulateur démarré en
+   pause jusqu'à l'armement.
+4. **Défaut réel du moteur** : réinstallation de stop envoyée en double (corrigé en 3.0.1).
+
+3.0.0 — exécution 47057963649 (commit `f4bbd8d`) : 348 + 348 tests réussis, installateurs `.exe`
+et `.deb` installés et désinstallés, moteurs `ok 3.0.0`, connecteur 0 erreur. Livrables conservés
+dans `RELEASES/archive-3.0.0/`.
 
 ## E. NON VÉRIFIÉ
 
@@ -120,7 +136,7 @@ erreur, avertissements de style uniquement.
 | `aegis-types` | 6 | types, arrondis, volumes, spécifications |
 | `aegis-data` | 2 + 14 | migrations, audit chaîné et falsification, journal des transactions, versions de modèles et retour arrière, jeux de données, sauvegarde/restauration, rétention |
 | `aegis-autonomy` | 7 | **0.3** — capacités strictement croissantes par profil ; sans autorisation rien ne trade ; DEMO liée à un compte démo et expirante ; LIVE exige configuration, compte réel, phrase, durée et la même configuration de risque (empreinte) ; seule la voie utilisateur confirme ; révocation immédiate ; seule une autorisation DEMO persistante survit au redémarrage |
-| `aegis-risk` | 42 + 30 | objectif quotidien et mensuel, comptabilité du jour, Position Intelligence (SECURE, suiveur, clôture partielle unique, cible rapprochée, sortie au temps, jamais d'élargissement) ; **0.3** : réglages du gardien qui ne peuvent que réduire, **garde de protection** (stop manquant remis puis position clôturée si refus, modification vérifiée dans l'instantané, prix au-delà du stop prévu), **stop initial** structure / volatilité / bornes broker et spread, **re-entry et couverture** (moyenne à la baisse refusée, nouvelle bougie et nouvelle structure exigées, couverture unique jamais plus grosse que la position), corrélation des rendements, série de pertes qui ne peut que réduire la taille, stop plus large ⇒ volume plus petit, coûts résolus pour chaque cible nette |
+| `aegis-risk` | 43 + 30 | objectif quotidien et mensuel, comptabilité du jour, Position Intelligence (SECURE, suiveur, clôture partielle unique, cible rapprochée, sortie au temps, jamais d'élargissement) ; **0.3** : réglages du gardien qui ne peuvent que réduire, **garde de protection** (stop manquant remis puis position clôturée si refus, **3.0.1** : une seule réinstallation en cours par position (renvoi après refus ou 5 s sans réponse), modification vérifiée dans l'instantané, prix au-delà du stop prévu), **stop initial** structure / volatilité / bornes broker et spread, **re-entry et couverture** (moyenne à la baisse refusée, nouvelle bougie et nouvelle structure exigées, couverture unique jamais plus grosse que la position), corrélation des rendements, série de pertes qui ne peut que réduire la taille, stop plus large ⇒ volume plus petit, coûts résolus pour chaque cible nette |
 | `aegis-protocol` | 4 + 5 + 12 | trames, HMAC (vecteur RFC 4231), poignée de main, anti-rejeu, compatibilité MQL5 ; **0.3** : champs du protocole 1.2 et connecteurs plus anciens acceptés |
 | `aegis-market` | 31 | bougies, indicateurs, régimes, qualité ; **0.3** : régimes détaillés, **multi-unités** (un contexte opposé l'emporte sur une majorité, unité absente jamais comptée comme accord), **structure** (swings confirmés, BOS / CHoCH, cassure et fausse cassure, retest, compression / expansion / déplacement / déséquilibre, divergences, sommets égaux), **scanner** (score expliqué et borné, distinct de la probabilité), **audit d'historique** (trous, doublons, aberrations, week-ends) |
 | `aegis-strategy` | 6 + 14 | 9 stratégies, absence de regard vers le futur, validation des paramètres |

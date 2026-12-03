@@ -1,20 +1,21 @@
 # AEGIS — État du projet et rapport de livraison
 
-## POINT DE REPRISE (2026-12-02, AEGIS 3.0.0)
+## POINT DE REPRISE (2026-12-03, AEGIS 3.0.1)
 
 **Où en est le projet.** Directive « AEGIS 3.0 » réalisée sur la branche `aegis-3.0`
 (github.com/designservicelikasi-ops/adonai) ; point de restauration avant les travaux :
-étiquette `restore-before-aegis-3.0` (= ancien `main`, commit `1fcd197`). 348 tests réussis.
-**Livraison terminée le 2026-12-03.** CI **47057963649** entièrement verte sous Windows et
-Linux (348 + 348 tests, moteurs démarrés, installateurs installés et désinstallés, connecteur
-MQL5 1.30 compilé sans erreur ni avertissement ; macOS refusé par GitHub, testé en local).
-Pré-version GitHub **`v3.0.0`** publiée avec les fichiers de `RELEASES/` (détail : § H et
-`TEST_REPORT.md` § D). `main` reste la 0.3.0 : **fusion laissée à la décision de l'utilisateur.**
+étiquette `restore-before-aegis-3.0` (= ancien `main`, commit `1fcd197`). 349 tests réussis.
+**Version 3.0.1 publiée le 2026-12-03** (pré-version GitHub `v3.0.1`) : correctif du gardien de
+protection (une seule réinstallation de stop en cours par position ; avant, un stop pouvait être
+renvoyé en double, ce qu'un vrai broker MT5 refuse). CI **47086498732** entièrement verte sous
+Windows et Linux : 349 + 349 tests, **tous** les installateurs réellement installés, moteur
+installé lancé, désinstallation vérifiée ; connecteur MQL5 1.30 : 0 erreur. macOS construit et
+vérifié en local (GitHub refuse le runner macOS). `v3.0.0` reste publiée ; ses livrables sont
+dans `RELEASES/archive-3.0.0/`. `main` reste la 0.3.0 : **fusion laissée à la décision de
+l'utilisateur.**
 
-Cause des échecs CI du 2026-12-02 : les 29 tests de bout en bout tournaient en parallèle sur
-des runners à 2 cœurs (la 0.3.0 échouait pareil, exécution témoin 46975971364). La CI exécute
-désormais les tests d'`aegis-core` un à la fois ; le test du cycle complet attend l'état dérivé
-complet (compteurs, objectif, statistiques) avant ses assertions.
+CI stabilisée (3 exécutions complètes vertes d'affilée) ; causes des échecs et preuves :
+`TEST_REPORT.md` § D.
 
 **Emplacement** : `/Volumes/HIKSEMI/adonai3/adonai/aegis` (les autres copies sont anciennes).
 
@@ -22,7 +23,7 @@ complet (compteurs, objectif, statistiques) avant ses assertions.
 ```sh
 cd /Volumes/HIKSEMI/adonai3/adonai/aegis && . "$HOME/.cargo/env"
 git config core.filemode false && git checkout aegis-3.0 && git pull
-./scripts/test.sh                       # 348 réussis attendus
+./scripts/test.sh                       # 349 réussis attendus
 cd desktop && npm run build
 ```
 
@@ -103,21 +104,23 @@ commande réelle du moteur.
 
 ### H. Livraison
 
-Fichiers rassemblés dans `RELEASES/` (non versionnés dans git, publiés dans la version GitHub) :
-`windows/` (AEGIS_3.0.0_x64-setup.exe, 2 .msi), `linux/` (AppImage, .deb, .rpm),
-`server/windows`, `server/linux`, `server/macos` (`aegisd` + `aegis.example.toml`),
-`macos/` (.dmg, .zip), `connector/` (.ex5 compilés par la CI + sources). Windows/Linux et
-`.ex5` : produits par la CI 47057963649 (commit `f4bbd8d`) ; macOS : construit en local.
-Sommes dans `RELEASES/SHA256SUMS.txt`. Version GitHub : pré-version `v3.0.0`.
+Version courante **3.0.1** dans `RELEASES/` (fichiers non versionnés dans git, publiés dans la
+pré-version GitHub `v3.0.1`) : `windows/` (`.exe`, `.msi` en-US et fr-FR), `linux/` (AppImage,
+`.deb`, `.rpm`), `server/windows`, `server/linux`, `server/macos` (`aegisd` +
+`aegis.example.toml`), `macos/` (`.dmg`, `.zip`), `connector/` (`.ex5` compilés par la CI +
+sources). Windows/Linux et `.ex5` : CI 47086498732 (commit `2e51d19`) ; macOS : construit en
+local depuis le même commit. Sommes : `RELEASES/SHA256SUMS.txt`. 3.0.0 : `RELEASES/archive-3.0.0/`
+et pré-version `v3.0.0`.
 
 ### I. Vérification
 
 | Élément | Classement |
 |---|---|
 | Moteur, pipeline tick, apprentissage, archive, backtest tick, risque, exécution (simulateur) | TESTÉ ET FONCTIONNEL |
-| Tests Windows et Linux, installateurs (CI) | TESTÉ ET FONCTIONNEL (CI 47057963649 : 348 + 348 tests, installation/désinstallation réelles) |
+| Tests Windows et Linux, installateurs (CI) | TESTÉ ET FONCTIONNEL (CI 47086498732 : 349 + 349 tests ; .exe, 2 .msi, .deb, .rpm, AppImage installés, moteur lancé, désinstallation vérifiée) |
 | News Intelligence (13 sources réelles) | TESTÉ ET FONCTIONNEL |
 | Desktop 3.0 | PARTIELLEMENT TESTÉ (build, rendu réel en Chrome, application macOS lancée ; fenêtre native non contrôlée) |
+| Gardien de protection 3.0.1 (réinstallation unique) | TESTÉ ET FONCTIONNEL sur le simulateur (test unitaire + bout en bout) ; réaction d'un vrai broker NON VÉRIFIÉE |
 | Connecteur 1.30 | PARTIELLEMENT TESTÉ (compilé, protocole vérifié ; jamais exécuté) |
 | Ordres DÉMO réels, latence broker | BLOQUÉ PAR UNE DÉPENDANCE EXTERNE (terminal + compte démo) |
 | GDELT, Trading Economics, FMP en réel | BLOQUÉ PAR UNE DÉPENDANCE EXTERNE (limite de fréquence, clés) |
