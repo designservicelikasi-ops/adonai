@@ -1,5 +1,22 @@
 # Historique des versions
 
+## 3.0.1 — 2026-12-03 (correctif)
+
+- **Gardien de protection** : une seule réinstallation de stop en cours par position. Avant, chaque
+  instantané du broker reçu avant la réponse renvoyait le même stop ; un vrai broker MT5 refuse
+  une modification identique (10025, « no changes ») et le gardien l'aurait comptée comme un
+  échec (jusqu'à la clôture de protection après 2 refus). Renvoi seulement après un refus ou
+  après 5 s sans réponse. Test unitaire ajouté.
+- **Tests de bout en bout** indépendants de la vitesse de la machine : simulateur démarré en
+  pause jusqu'à ce que le test ait armé le moteur ; tolérance de prix des tests élargie ; tests
+  du cycle complet, de l'accusé perdu et du gardien adaptés à ce que le moteur fait réellement
+  (un ordre refusé par le broker est suivi, jamais supposé exécuté) ; diagnostic des délais
+  dépassés (ordres et positions affichés).
+- **CI** : tests d'`aegis-core` exécutés un à la fois ; installation réelle de **tous** les
+  installateurs (MSI fr/en, `.exe`, `.deb`, `.rpm` dans Fedora, AppImage extraite), moteur
+  installé lancé, désinstallation vérifiée (fichiers retirés).
+- Aucun changement du connecteur MQL5 (1.30) ni du protocole (1.3).
+
 ## 3.0.0 — 2026-12-02 (directive « AEGIS 3.0 »)
 
 Point de restauration avant ces travaux : étiquette `restore-before-aegis-3.0` (commit `1fcd197`).
