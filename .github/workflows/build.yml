@@ -164,6 +164,30 @@ jobs:
           test -x /usr/bin/aegis-desktop -o -x /usr/bin/aegis || (echo "installed binary not found" && exit 1)
           test -x /usr/bin/aegisd && /usr/bin/aegisd --config /tmp/none.toml print-config > /dev/null
           sudo apt-get remove -y aegis | tee uninstall-linux.log
+          test ! -e /usr/bin/aegisd || (echo "aegisd still present after removal" && exit 1)
+      - name: Install test (Linux AppImage, extracted)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          mkdir -p appimage-test && cp out/*.AppImage appimage-test/ && cd appimage-test
+          chmod +x ./*.AppImage && ./*.AppImage --appimage-extract > /dev/null
+          find squashfs-root -maxdepth 3 -type f -name 'aegis*' | tee ../install-files-appimage.log
+          D=$(find squashfs-root -type f -name aegisd | head -1)
+          test -n "$D" || (echo "aegisd not bundled in the AppImage" && exit 1)
+          "$D" --config /tmp/none.toml print-config > /dev/null
+          test -n "$(find squashfs-root -type f -name aegis-desktop | head -1)" || (echo "application binary not bundled" && exit 1)
+      - name: Install test (Linux .rpm, Fedora container)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          docker run --rm -v "$PWD/out:/out:ro" fedora:40 bash -euc '
+            dnf install -y -q /out/*.rpm
+            N=$(rpm -qp --qf "%{NAME}" /out/*.rpm)
+            rpm -ql "$N"
+            test -x /usr/bin/aegisd && /usr/bin/aegisd --config /tmp/none.toml print-config > /dev/null
+            dnf remove -y -q "$N"
+            test ! -e /usr/bin/aegisd
+            echo "rpm installed, engine ran, removed"' 2>&1 | tee install-files-rpm.log
       - name: Install test (Windows NSIS, silent)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -175,8 +199,31 @@ jobs:
           if (!(Test-Path (Join-Path $dir 'aegisd.exe'))) { throw "aegisd.exe not installed next to the application" }
           & (Join-Path $dir 'aegisd.exe') --config none.toml print-config | Out-Null
           $un = Join-Path $dir 'uninstall.exe'
-          if (Test-Path $un) { Start-Process -FilePath $un -ArgumentList '/S' -Wait }
-          "uninstalled" | Out-File uninstall-windows.log
+          if (!(Test-Path $un)) { throw "uninstaller not installed" }
+          Start-Process -FilePath $un -ArgumentList '/S' -Wait
+          # The NSIS uninstaller copies itself to a temp dir and returns early: wait for removal.
+          for ($i = 0; $i -lt 30 -and (Test-Path (Join-Path $dir 'aegisd.exe')); $i++) { Start-Sleep 2 }
+          if (Test-Path (Join-Path $dir 'aegisd.exe')) { throw "aegisd.exe still present after uninstall" }
+          "uninstalled (files removed)" | Out-File uninstall-windows.log
+      - name: Install test (Windows MSI, silent, both languages)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          foreach ($msi in Get-ChildItem out -Filter *.msi) {
+            $log = "msi-$($msi.BaseName).log"
+            $p = Start-Process msiexec.exe -ArgumentList "/i `"$($msi.FullName)`" /qn /norestart /l*v `"$log`"" -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "msiexec install $($msi.Name) exit $($p.ExitCode)" }
+            $exe = Get-ChildItem $env:ProgramFiles, ${env:ProgramFiles(x86)}, (Join-Path $env:LOCALAPPDATA 'Programs') -Recurse -Filter aegisd.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+            if (!$exe) { throw "aegisd.exe not installed by $($msi.Name)" }
+            "$($msi.Name): $($exe.FullName)" | Out-File -Append install-files-msi.log
+            Get-ChildItem $exe.DirectoryName | Select-Object Name | Out-File -Append install-files-msi.log
+            & $exe.FullName --config none.toml print-config | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "installed aegisd.exe failed to run" }
+            $p = Start-Process msiexec.exe -ArgumentList "/x `"$($msi.FullName)`" /qn /norestart" -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "msiexec uninstall $($msi.Name) exit $($p.ExitCode)" }
+            if (Test-Path $exe.FullName) { throw "aegisd.exe still present after MSI uninstall" }
+            "$($msi.Name): installed, engine ran, uninstalled" | Out-File -Append install-files-msi.log
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: aegis-desktop-${{ matrix.label }}
