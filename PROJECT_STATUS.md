@@ -1,6 +1,62 @@
 # AEGIS — État du projet et rapport de livraison
 
-## PROCHAINE SÉANCE — après l'installation de MetaTrader 5 (note du 2026-12-03)
+## PROCHAINE SÉANCE — corriger les problèmes de l'essai MT5 sur Mac (note du 2026-12-03 15:50)
+
+**Ce qui a eu lieu** (détail : `TEST_REPORT.md` § E ; rapport PDF
+`RELEASES/documentation/AEGIS_essai_MT5_demo_Mac_2026-12-03.pdf`) : MT5 build 6275 puis 6368 sous
+Wine sur le Mac ; compte démo MetaQuotes-Demo 5059844536, hedging, **solde 50 USD** (choix de
+l'utilisateur) ; AegisSelfTest ALL PASSED ; connecteur 1.30 coupé toutes les ~5 s → corrigé en
+**1.31** ; avec la 1.31 : 43,6 min sans reconnexion, 13 295 ticks, 0 manquant ; 30 min en DEMO AUTO :
+13 signaux, **0 ordre** (stratégies au stade Recherche ; 0,25 USD de budget de risque < 0,01 lot).
+Tout est arrêté : autorisation révoquée (MONITOR), moteur d'essai 3.0.1 (port 7880) arrêté.
+**Restent en marche** (arrêt refusé par le contrôle des permissions, à faire par l'utilisateur) :
+le moteur de l'application installée 3.0.0 (port 7878) et un ancien simulateur de développement
+(`desktop/src-tauri/target/release/bundle/macos/AEGIS.app`, ports 17978/17979). Commits locaux
+**non poussés** : `f85d641` → dernier commit de la séance.
+
+**À faire, dans l'ordre :**
+
+1. **Publier le connecteur 1.31** (correctif déjà dans `mt5/AegisConnector.mq5`, commit `23dad11`,
+   vérifié en réel) : déplacer `Elapsed()` dans `AegisProtocol.mqh` et l'ajouter à
+   `AegisSelfTest` (cas « lecture postérieure à `now` » → 0, pas un débordement) ; passer en revue
+   **toutes** les soustractions de `ulong`/`GetTickCount64()` du connecteur ; recompiler (CI +
+   MetaEditor local sous Wine) ; mettre à jour `RELEASES/connector/` (`.mq5`, `.mqh`, `.ex5`),
+   `docs/MT5_GUIDE.md` (« Compilation MQL5 1.31 »), `CHANGELOG.md` ; version **3.0.2**
+   (pré-version GitHub, après accord pour pousser).
+2. **Clé partagée impossible à coller dans MT5 sous Wine** (constaté 3 fois : clé vide,
+   `INIT_PARAMETERS_INCORRECT`). Contournement utilisé : fichier `MQL5/Presets/AEGIS-demo-mac.set`
+   écrit à la main (UTF-16LE + BOM). À produire par AEGIS : commande `aegisd connector-preset
+   --out <fichier.set>` (hôte, port, clé, magic, symboles) + bouton « Exporter les réglages MT5
+   (.set) » dans *Connexion MT5* du desktop ; documenter « Charger » dans l'onglet Paramètres.
+3. **Solde trop petit non signalé clairement** : aujourd'hui le refus `taille_position` n'apparaît
+   que signal par signal. Ajouter une **alerte de santé** à la connexion du compte (et à chaque
+   changement de solde) quand le budget de risque par transaction < risque du volume minimum avec
+   le stop typique de la stratégie, avec le solde minimal conseillé.
+4. **Historique redemandé à chaque reconnexion** (2 205 messages « bougies reçues » en 75 s lors
+   des coupures 1.30) : dans `crates/aegis-core/src/engine.rs` (~l. 702, `Body::HistoryReq`), ne
+   demander que les bougies postérieures à la dernière connue par symbole/unité de temps.
+5. **Reconnexion refusée « un terminal est déjà connecté »** (`crates/aegis-core/src/bridge.rs`
+   l. 56) quand l'ancienne session n'est pas encore libérée : accepter la nouvelle connexion
+   authentifiée du même compte en fermant l'ancienne (test d'intégration à ajouter). Le connecteur
+   1.31 détecte déjà la fermeture au lieu d'attendre 5 s.
+6. **Mettre à jour l'application installée** (`/Applications/AEGIS.app` est encore la 3.0.0) :
+   demander à l'utilisateur de l'installer lui-même ou d'autoriser l'opération.
+7. **Documentation Mac/Wine** (`docs/MT5_GUIDE.md`) : dossier de données =
+   `~/Library/Application Support/net.metaquotes.wine.metatrader5/drive_c/Program Files/MetaTrader 5`
+   (pas `AppData`) ; compilation en ligne de commande : `metaeditor64.exe /portable
+   /compile:"MQL5\Experts\AEGIS\X.mq5" /log` depuis ce dossier (un chemin absolu avec espaces
+   ne produit rien) ; une compilation en ligne de commande **ne recharge pas** l'EA attaché
+   (le retirer puis le remettre) ; « Enregistrer » dans l'onglet Paramètres n'est pas « OK ».
+8. **Reprendre le scénario DÉMO** (étapes 5 à 14 + essai du stop 3.0.1) : laisser tourner
+   plusieurs heures pour collecter des ticks, backtest tick (étape 7) pour sortir une stratégie
+   du stade Recherche, compte démo d'au moins 1 000 USD (ou décision explicite de l'utilisateur
+   sur le risque par transaction), puis 8–14.
+9. Bruit de journal : GDELT HTTP 429 dès le démarrage (limiter la fréquence / message unique).
+
+Hors AEGIS : la liaison MT5 ↔ serveur MetaQuotes a été perdue 8 fois dans la journée (ping
+~200 ms) ; AEGIS a correctement bloqué les entrées pendant les ~2,5 s de resynchronisation.
+
+## Séance précédente — préparation de l'essai MT5 (note du 2026-12-03, historique)
 
 L'utilisateur va télécharger MT5. **Reprendre ici** : premier essai réel du connecteur, sur un
 compte **DÉMO uniquement** (jamais un compte réel ; `InpAllowRealAccount` reste à `false`).
