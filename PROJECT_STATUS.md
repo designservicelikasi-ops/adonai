@@ -11,7 +11,11 @@ MetaQuotes-Demo **hedging** ouvert ; fichiers copiés dans
 moteur **3.0.1** lancé depuis les sources sur **127.0.0.1:7880** (config locale
 `config/aegis-demo-mac.toml`, données `data-demo-mac/`, clé `data-demo-mac/shared.key`) parce que
 l'AEGIS de `/Applications` est encore la 3.0.0 (port 7878). Étape 2b **OK** (`AegisSelfTest` : ALL PASSED dans le terminal, 14:33).
-**Reprendre à l'étape 3** (options Expert Advisors), puis 5 (port **7880**), 6, 7.
+Connecteur 1.30 : coupures toutes les ~5 s sous Wine → corrigé en **1.31** (commit `23dad11`,
+non publié : `RELEASES/connector/` contient encore la 1.30). Étapes 3 et 4 du scénario **OK** avec
+la 1.31 (connexion stable, ticks sans manque). **Reprendre à l'étape 5** du scénario
+(`docs/MT5_GUIDE.md`) ; réglages de l'EA : `MQL5/Presets/AEGIS-demo-mac.set` (la clé ne se colle pas
+sous Wine). Solde démo : **50 USD** seulement.
 
 **Premier essai : sur le Mac de l'utilisateur** (décidé le 2026-12-03), le PC Windows ensuite.
 Sur macOS, MT5 tourne dans une couche Wine fournie par MetaQuotes : le connecteur reste un EA

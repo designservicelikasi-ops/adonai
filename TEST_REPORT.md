@@ -116,7 +116,12 @@ Observé sur le Mac de l'utilisateur (un succès ici ne vaut pas validation sous
 | 2a. Compilation dans le vrai MetaEditor (build 6275, sous Wine) | **OK** : `AegisSelfTest` et `AegisConnector` 1.30 — 0 erreur, 0 avertissement | `MQL5/Experts/AEGIS/*.log` ; `metaeditor64.exe /portable /compile:` (chemin **relatif** obligatoire : un chemin absolu avec espaces ne produit rien) |
 | 4. Moteur 3.0.1 | **OK** (depuis les sources, `main`) en MONITOR sur `127.0.0.1:7880`, API 7881 | `data-demo-mac/console.log` |
 | 2b. `AegisSelfTest` dans le terminal | **OK** : 18 contrôles `ok` (HMAC RFC 4231, trames, champs, clé de session identique au moteur) puis `ALL PASSED`, 14:33:37 et 14:34:00 | `MQL5/Logs/20261203.log` |
-| 3, 5–14, essai du stop 3.0.1 | **À FAIRE** (manipulations dans la fenêtre MT5) | `PROJECT_STATUS.md` « PROCHAINE SÉANCE » |
+| Connecteur **1.30** attaché (port 7880) | **ÉCHEC constaté** : session établie puis coupée toutes les ~5 s par le terminal (« engine silent for more than 10 s » au bout de 5 s ; « send failed ») | journal Experts 14:49–14:56 ; moteur : 63 connexions acceptées |
+| Cause | `OnTimer` relève `now` avant `ReadFrames`, qui met `g_last_rx_ms` à une heure plus récente : `now - g_last_rx_ms` (ulong) déborde. Horloge à la milliseconde sous Wine. Et `SocketSend` partiel traité comme une panne | `mt5/AegisConnector.mq5` |
+| Correctif **1.31** | durées via `Elapsed()` sans débordement, `now` relu après la lecture, envoi partiel repris (5 s max), fermeture détectée pendant l'attente du welcome. Compilé 0 erreur / 0 avertissement (MetaEditor sous Wine) | commit `23dad11` |
+| 3. Terminal connecté (1.31) | **OK** : « AegisConnector 1.31 / MT5 build 6368 », compte démo 5059844536, solde 50 USD, levier 100, hedging ; **aucune coupure** depuis 12:58:40 UTC (> 90 s observées) ; 26 282 trames, 0 violation de protocole | API `/api/v1/summary` |
+| 4. Ticks EURUSD | **OK** : 1 883 acceptés, `missing_by_seq` = 0, 2 trous (dus aux coupures 1.30) récupérés (958 ticks), délai médian 13 ms, 0 rejet ; segments écrits dans `data-demo-mac/ticks/EURUSD/` | API `/api/v1/state` |
+| 5–14, essai du stop 3.0.1 | **À FAIRE** (manipulations dans la fenêtre MT5) | `PROJECT_STATUS.md` « PROCHAINE SÉANCE » |
 
 Constat : l'application installée dans `/Applications` est encore la **3.0.0** (moteur sur 7878) ;
 elle n'a pas été remplacée. L'essai utilise donc le moteur 3.0.1 sur le port **7880**.
