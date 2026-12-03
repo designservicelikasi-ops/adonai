@@ -1,5 +1,35 @@
 # AEGIS — État du projet et rapport de livraison
 
+## PROCHAINE SÉANCE — après l'installation de MetaTrader 5 (note du 2026-12-03)
+
+L'utilisateur va télécharger MT5. **Reprendre ici** : premier essai réel du connecteur, sur un
+compte **DÉMO uniquement** (jamais un compte réel ; `InpAllowRealAccount` reste à `false`).
+
+**À récupérer** (pré-version `v3.0.1`,
+https://github.com/designservicelikasi-ops/adonai/releases/tag/v3.0.1) :
+`AEGIS_3.0.1_x64-setup.exe` (ou un `.msi`), `AegisConnector.ex5`, `AegisSelfTest.ex5` (ou les
+sources `.mq5`/`.mqh` à compiler dans MetaEditor).
+
+**Déroulé** (détail : `docs/MT5_GUIDE.md`) :
+1. Ouvrir un compte démo dans MT5 ; noter le broker et le type de compte (hedging ou netting).
+2. Copier les fichiers dans `MQL5/Experts/AEGIS/` ; lancer `AegisSelfTest` → `ALL PASSED` attendu.
+3. Outils → Options → Expert Advisors : trading algorithmique autorisé, `127.0.0.1` dans les URL
+   autorisées.
+4. Installer AEGIS 3.0.1, démarrer le moteur (MONITOR), récupérer la clé partagée.
+5. Glisser `AegisConnector` sur un graphique (hôte, port 7878, clé, symboles, magic).
+6. Dérouler les **14 étapes** du scénario DÉMO de `docs/MT5_GUIDE.md` et consigner chaque
+   observation dans `TEST_REPORT.md` § E (OK / échec + capture ou extrait de journal).
+7. **Essai propre à la 3.0.1** : sur une position DÉMO ouverte par AEGIS, supprimer le stop à la
+   main dans MT5 → le gardien doit le remettre **une seule fois** (pas de refus 10025 « no
+   changes » dans le journal), incident `stop_retabli` visible dans *Risk Control*.
+
+**Ce qu'il faut me rapporter** si quelque chose coince : journal *Experts* et *Journal* de MT5,
+journal du moteur (`data/logs/`), message d'erreur exact, captures d'écran.
+
+**Ensuite** : mettre à jour les classements « Connecteur 1.30 » et « Ordres DÉMO réels »
+(§ I) selon ce qui a été réellement observé ; si tout passe, envisager une version non
+« pré-version ». Rien de tout cela n'est fait tant que l'essai réel n'a pas eu lieu.
+
 ## POINT DE REPRISE (2026-12-03, AEGIS 3.0.1)
 
 **Où en est le projet.** Directive « AEGIS 3.0 » réalisée sur la branche `aegis-3.0`
