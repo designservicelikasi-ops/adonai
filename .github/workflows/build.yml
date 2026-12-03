@@ -33,7 +33,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Tests (workspace)
         shell: bash
-        run: cargo test --workspace --all-features 2>&1 | tee test-${{ matrix.os }}.log
+        # Every test still runs. The aegis-core end-to-end tests each start an engine and a
+        # simulated terminal; run in parallel on 2-core runners they miss their deadlines
+        # (seen on 0.3.0 and 3.0 alike), so that crate runs one test at a time.
+        run: |
+          cargo test --workspace --all-features --exclude aegis-core 2>&1 | tee test-${{ matrix.os }}.log
+          RUST_TEST_THREADS=1 cargo test -p aegis-core --all-features 2>&1 | tee -a test-${{ matrix.os }}.log
       - name: Clippy
         shell: bash
         run: rustup component add clippy && cargo clippy --workspace --all-targets 2>&1 | tee clippy-${{ matrix.os }}.log

@@ -13,7 +13,7 @@ tests réseau et de capacité (§ B, C).
 
 | Ajouts 3.0 | Tests | Ce qui est vérifié |
 |---|---|---|
-| `aegis-tick` séquenceur | 6 | cotations invalides/croisées refusées ; doublons ; tick tardif archivé, trop ancien refusé ; trou de numérotation → demande de récupération exacte ; ticks récupérés jamais réinjectés en direct ; silence → statistiques remises à zéro ; saut de prix suspect ; reconnexion → plage manquée demandée |
+| `aegis-tick` séquenceur | 5 | cotations invalides/croisées refusées ; doublons ; tick tardif archivé, trop ancien refusé ; trou de numérotation → demande de récupération exacte ; ticks récupérés jamais réinjectés en direct ; silence → statistiques remises à zéro ; saut de prix suspect ; reconnexion → plage manquée demandée |
 | `aegis-tick` caractéristiques | 4 | tendance (vitesse, déséquilibre, persistance, cassure), oscillation, retournement et accélération, fenêtre élargie quand les ticks sont rares, fausse cassure |
 | `aegis-tick` stratégies | 5 | 10 stratégies distinctes, paramètres validés et reconstruits ; aucune ne se déclenche sur du bruit pur (sauf l'oscillation, par conception) ; spread large et ticks dégradés les font taire ; le multi-unités exige et suit le contexte ; l'oscillation achète le bas de zone |
 | `aegis-tick` fusion | 3 | absence de signal = WAIT expliqué ; mouvement net = BUY avec niveaux et coûts ; contradictions (sens opposés, contexte des bougies, actualités, coûts, poids appris nul) → WAIT |

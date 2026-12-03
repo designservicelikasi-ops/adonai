@@ -197,14 +197,21 @@ async fn full_cycle_signal_risk_order_fill_close_reconcile() {
     }
 
     // 13-15: closed at the target, reconciled, reported.
-    let v = wait_for(h, "closing deal recorded", |v| v.deals.iter().any(|x| x.position_ticket == ticket) && v.positions.is_empty()).await;
+    // Derived figures (day counters) may land in the snapshot after the deal itself.
+    let v = wait_for(h, "closing deal recorded and counted", |v| {
+        v.deals.iter().any(|x| x.position_ticket == ticket) && v.positions.is_empty() && v.day.as_ref().is_some_and(|d| d.closed_trades >= 1)
+    })
+    .await;
     let deal = v.deals.iter().find(|x| x.position_ticket == ticket).unwrap();
     assert_eq!(deal.comment, "tp");
     assert!(deal.profit > 0.0 && deal.commission < 0.0);
     let day = v.day.as_ref().unwrap();
     assert_eq!(day.closed_trades, 1);
     assert!((day.realized_net() - deal.net()).abs() < 1e-6);
-    let v = wait_for(h, "equity reflects the result", |v| v.daily_net.is_some_and(|n| (n - deal.net()).abs() < 0.05)).await;
+    let v = wait_for(h, "equity reflects the result and the goal is evaluated", |v| {
+        v.daily_net.is_some_and(|n| (n - deal.net()).abs() < 0.05) && v.daily_halt.is_some() && v.goal.as_ref().is_some_and(|g| g.reached)
+    })
+    .await;
     assert!(v.daily_net.unwrap() > 0.0);
     // The daily goal is reached: the rally continues but nothing more is opened.
     assert!(v.daily_halt.as_ref().is_some_and(|h| h.contains("objectif")), "{:?}", v.daily_halt);
@@ -222,7 +229,10 @@ async fn full_cycle_signal_risk_order_fill_close_reconcile() {
     assert_eq!((s.forward.trades, s.forward.wins), (1, 1));
 
     // The journal ties the decision to its real outcome.
-    let v = wait_for(h, "journal closed", |v| v.journal.iter().any(|e| e.ticket == ticket && e.closed_ms.is_some())).await;
+    let v = wait_for(h, "journal closed and live statistics updated", |v| {
+        v.journal.iter().any(|e| e.ticket == ticket && e.closed_ms.is_some()) && v.probability_live.is_some() && v.performance.today.trades >= 1
+    })
+    .await;
     let j = v.journal.iter().find(|e| e.ticket == ticket).unwrap();
     assert_eq!((j.decision_id.as_str(), j.cid.as_str(), j.strategy_id.as_str()), (d.decision_id.as_str(), cid.as_str(), "donchian_breakout"));
     assert_eq!(j.terminal, "simulator");
