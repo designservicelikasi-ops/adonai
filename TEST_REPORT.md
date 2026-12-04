@@ -8,7 +8,7 @@ exécuté est marqué **NON VÉRIFIÉ** avec la raison. Historique : 223 tests (
 ## A. Tests automatisés (3.0)
 
 Commande : `./scripts/test.sh`. Résultat : **358 réussis, 0 échoué** sur macOS (3.0.2, 2026-12-03 soir) ; mêmes tests
-réussis par la CI sous **Windows** et **Linux** (§ D). Ignorés volontairement, lancés à part :
+réussis par la CI sous **Windows** et **Linux** (§ D : exécutions 47189838325 et 47193869100, 358 + 358). Ignorés volontairement, lancés à part :
 tests réseau et de capacité (§ B, C).
 
 | Ajouts 3.0 | Tests | Ce qui est vérifié |
@@ -68,6 +68,28 @@ Contrôle visuel : moteur isolé (simulateur + vraies sources), 13 sections rend
 avec les réponses réelles du moteur (mode aperçu) ; 13 sources connectées sur 16 activées.
 
 ## D. CI GitHub de la 3.0
+
+**3.0.2** — commit `9c6c53d`, deux exécutions (2026-12-03 au soir) — résultats observés :
+
+| Exécution | Job | Résultat | Ce qui a été observé |
+|---|---|---|---|
+| **47189838325** (`main`) | test (ubuntu-22.04), test (windows-latest) | réussi | 358 tests réussis, 0 échec (sommes lues dans les journaux) |
+| | server, desktop linux-x64 / windows-x64, mql5 | réussi | mêmes contrôles que pour la 3.0.1 ci-dessous (installation, lancement du moteur, désinstallation ; connecteur 0 erreur) |
+| **47193869100** (étiquette `v3.0.2`), 1er passage | test (ubuntu-22.04) | **échoué** | `a_position_that_loses_its_stop_at_the_broker_is_protected_again` : la position était déjà fermée quand le test a retiré le stop (course de timing d'un test existant, non modifié en 3.0.2 ; 5/5 en local, vert sur `main` et sous Windows) |
+| 47193869100, relance des tests Linux | test (ubuntu-22.04), test (windows-latest) | réussi | 358 tests réussis, 0 échec |
+| 47193869100 | server, desktop linux-x64 / windows-x64, mql5 | réussi | `.exe` et `.msi` (en-US, fr-FR) installés, moteur lancé, désinstallés ; `.deb` et `.rpm` installés et retirés, AppImage extraite ; moteurs `/health` → ok 3.0.2 ; `AegisConnector.mq5` et `AegisSelfTest.mq5` → 0 erreur, 0 avertissement |
+| les deux | test (macos-14) | annulé | runner refusé par GitHub pour ce compte ; job `release` donc sauté et conclusion globale « cancelled » ; tests macOS faits en local (358 réussis) |
+
+Artefacts de 47193869100 téléchargés le 2026-12-04 : sommes SHA-256 internes des installateurs
+Windows et Linux vérifiées (`shasum -c` : OK) ; `aegis.example.toml` Linux identique à celui de
+macOS. Les `.ex5` de la CI diffèrent octet par octet de ceux compilés sur le Mac (MetaEditor 6368)
+à partir des **mêmes sources** (compilateurs différents) ; ce sont ceux du Mac qui sont publiés,
+car ce sont eux qui ont tourné dans le vrai terminal (§ F).
+
+Pré-version GitHub `v3.0.2` (2026-12-04) : 19 fichiers + `SHA256SUMS.txt` envoyés (l'AppImage a
+expiré une fois à l'envoi, HTTP 408, renvoyée ensuite) ; les 19 fichiers **retéléchargés depuis
+GitHub sont identiques octet par octet** aux fichiers de `RELEASES/` ; `SHA256SUMS-serveurs-renommes.txt`
+vérifié (`shasum -c` : OK).
 
 **3.0.1** — exécution **47086498732** (2026-12-03, commit `2e51d19`) — résultats observés :
 
