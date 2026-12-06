@@ -30,6 +30,13 @@ pub struct MarketContext {
     pub news_reason: String,
     /// Minutes since the last high-impact release on the instrument's currencies.
     pub minutes_since_major_news: Option<f64>,
+    /// CLOSED candles of the context timeframe (oldest first, at most a few hundred) for the
+    /// strategies that read indicators (V1, V3–V6, rules). Shared, never serialized.
+    #[serde(skip)]
+    pub bars: std::sync::Arc<Vec<crate::indic::CtxBar>>,
+    /// Timeframe of `bars` ("M1" by default).
+    #[serde(default)]
+    pub bars_tf: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

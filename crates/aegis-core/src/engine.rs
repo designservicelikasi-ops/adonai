@@ -168,6 +168,12 @@ pub(crate) struct Engine {
     /// AEGIS 3.0 tick-first pipeline state.
     pub tick: crate::tickflow::TickFlow,
     pub news_intel: crate::newsintel::NewsIntel,
+    /// Strategy Studio: definitions, manual launches, runners, Quick Lab.
+    pub studio: crate::studio::Studio,
+    /// AI Assistant: pending confirmations and conversation.
+    pub assistant: crate::assistant::AssistantState,
+    /// Saved configuration profiles (demo and real kept apart).
+    pub profiles: crate::profiles::ProfileStore,
 }
 
 /// Handle owned by the host application (desktop app, daemon, tests).
@@ -409,6 +415,9 @@ pub async fn start(cfg: EngineConfig) -> anyhow::Result<EngineHandle> {
         cfg,
         tick: Default::default(),
         news_intel: Default::default(),
+        studio: Default::default(),
+        assistant: Default::default(),
+        profiles: Default::default(),
     };
     for d in engine.store.deals_since(now - 30 * 86_400_000, 200).await?.into_iter().rev() {
         engine.deals.push_back(d);
@@ -420,6 +429,8 @@ pub async fn start(cfg: EngineConfig) -> anyhow::Result<EngineHandle> {
     engine.load_tickflow().await;
     engine.load_tick_evidence().await;
     engine.load_news_intel().await;
+    engine.load_studio().await;
+    engine.load_profiles().await;
     // First automatic backup one period after the last one (not at every restart).
     engine.last_auto_backup_ms = engine.store.kv_get::<TimestampMs>("last_auto_backup_ms").await?.unwrap_or(now);
     if engine.cfg.shadow.enabled {
@@ -527,6 +538,10 @@ fn empty_view(cfg: &EngineConfig, now: TimestampMs) -> EngineView {
         data: DataStats { db_path: cfg.db_path().display().to_string(), db_ok: true, audit_entries_verified: None, audit_error: None, last_backup: None, candles: Vec::new() },
         tick: Default::default(),
         news_intel: Default::default(),
+        studio: Default::default(),
+        assistant: Default::default(),
+        profiles: Default::default(),
+        objectives: Default::default(),
     }
 }
 
@@ -847,13 +862,16 @@ impl Engine {
                 }
             }
             _ => {
-                self.accounting = Some(Accounting { login: a.login, day: DayStats::new(a.ts_ms, a.equity, a.balance), peak_equity: a.equity });
+                let o = &self.profiles.p.objectives;
+                let offset = if o.enabled { o.day_offset_ms() } else { 0 };
+                self.accounting = Some(Accounting { login: a.login, day: DayStats::new_shifted(a.ts_ms, a.equity, a.balance, offset), peak_equity: a.equity });
                 changed = true;
             }
         }
         if changed {
             self.persist_accounting().await;
         }
+        self.objectives_on_account(&a).await;
         if self.db_ok && a.ts_ms - self.last_snapshot_persist_ms >= 10_000 {
             self.last_snapshot_persist_ms = a.ts_ms;
             if let Err(e) = self.store.insert_account_snapshot(&a).await {
@@ -1047,6 +1065,7 @@ impl Engine {
         let detail = serde_json::to_value(&ev).unwrap_or_default();
         match &ev {
             ExecEvent::Filled { cid, ticket, price, volume, requested_volume, slippage_points } => {
+                self.objectives_on_exec_ok();
                 let mut slip_cost = 0.0;
                 if let (Some(symbol), Some(slip)) = (self.inflight.remove(cid), slippage_points) {
                     if let Some(spec) = self.specs.get(&symbol) {
@@ -1076,6 +1095,7 @@ impl Engine {
                 self.inflight.remove(cid);
                 self.tick_on_not_executed(cid);
                 self.log("warn", "execution", format!("ordre {cid} REJETÉ par le broker (code {retcode}): {message}"));
+                self.objectives_on_exec_error(&format!("ordre {cid} rejeté (code {retcode}): {message}")).await;
             }
             ExecEvent::TimedOut { cid } => {
                 self.log("warn", "execution", format!("ordre {cid}: aucune confirmation — état INCONNU, réconciliation requise"));
@@ -1262,7 +1282,7 @@ impl Engine {
     }
 
     /// Why new entries are blocked for the day, if they are (shown on the dashboard).
-    fn daily_halt(&self, rc: &aegis_risk::RiskConfig, day: Option<&DayStats>, net_pct: Option<f64>, goal: Option<&aegis_risk::GoalStatus>, now: TimestampMs) -> Option<String> {
+    pub(crate) fn daily_halt(&self, rc: &aegis_risk::RiskConfig, day: Option<&DayStats>, net_pct: Option<f64>, goal: Option<&aegis_risk::GoalStatus>, now: TimestampMs) -> Option<String> {
         if let Some(p) = net_pct.filter(|p| *p <= -rc.max_daily_loss_pct) {
             return Some(format!("perte journalière maximale atteinte ({p:.2} %)"));
         }
@@ -1426,6 +1446,10 @@ impl Engine {
             },
             tick: self.tick_view(),
             news_intel: self.news_intel_view(now),
+            studio: self.studio_view(),
+            assistant: self.assistant_view(),
+            profiles: self.profiles_view(),
+            objectives: self.objectives_view(now),
         };
         let _ = self.view_tx.send(Arc::new(view));
     }

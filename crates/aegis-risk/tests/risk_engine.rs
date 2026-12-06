@@ -107,7 +107,7 @@ fn proposal(id: &str) -> TradeProposal {
         win_probability: Some(0.6),
         probability_source: "test".into(),
         claimed_risk_amount: None,
-        requested_volume: None,
+        requested_volume: None, manual_launch: None, probability_gate: true,
     }
 }
 

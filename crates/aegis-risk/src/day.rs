@@ -62,6 +62,41 @@ pub struct DayStats {
     /// Money at risk (to the stop) of the entries sent today: the daily risk budget.
     #[serde(default)]
     pub risk_sent: f64,
+    /// Shift applied to timestamps before taking the day: (time-zone offset − reset hour).
+    /// 0 = the accounting day is the UTC day (default).
+    #[serde(default)]
+    pub day_offset_ms: i64,
+    /// Week (Monday-based, in the same shifted time) of the weekly totals below.
+    #[serde(default)]
+    pub week: i64,
+    #[serde(default)]
+    pub week_gross: f64,
+    #[serde(default)]
+    pub week_net: f64,
+    #[serde(default)]
+    pub week_best_gross: Option<f64>,
+    #[serde(default)]
+    pub week_best_net: Option<f64>,
+}
+
+/// Accounting day of `ts_ms` once shifted by `offset_ms`.
+pub fn shifted_day(ts_ms: TimestampMs, offset_ms: i64) -> i64 {
+    utc_day(ts_ms + offset_ms)
+}
+
+/// Monday-based week number (1970-01-01 was a Thursday).
+pub fn week_of_day(day: i64) -> i64 {
+    (day + 3).div_euclid(7)
+}
+
+/// Offset for a reset at `reset_hour` local time in a zone `tz_offset_minutes` from UTC.
+pub fn day_offset(reset_hour: u8, tz_offset_minutes: i32) -> i64 {
+    tz_offset_minutes as i64 * 60_000 - reset_hour as i64 * 3_600_000
+}
+
+/// Next accounting-day boundary after `ts_ms` (UTC ms).
+pub fn next_reset_ms(ts_ms: TimestampMs, offset_ms: i64) -> TimestampMs {
+    (shifted_day(ts_ms, offset_ms) + 1) * 86_400_000 - offset_ms
 }
 
 impl Default for DayStats {
@@ -98,6 +133,38 @@ impl DayStats {
             month_best_gross: None,
             month_best_net: None,
             risk_sent: 0.0,
+            day_offset_ms: 0,
+            week: week_of_day(utc_day(ts_ms)),
+            week_gross: 0.0,
+            week_net: 0.0,
+            week_best_gross: None,
+            week_best_net: None,
+        }
+    }
+
+    /// A new day starting at `ts_ms` with the accounting day shifted by `offset_ms`.
+    pub fn new_shifted(ts_ms: TimestampMs, equity: f64, balance: f64, offset_ms: i64) -> Self {
+        let mut d = DayStats::new(ts_ms, equity, balance);
+        d.day_offset_ms = offset_ms;
+        d.day = shifted_day(ts_ms, offset_ms);
+        d.week = week_of_day(d.day);
+        d
+    }
+
+    /// Change the reset hour / time zone: the new boundary applies from the next account
+    /// update (a new accounting day may start at once).
+    pub fn set_day_offset(&mut self, offset_ms: i64) {
+        self.day_offset_ms = offset_ms;
+    }
+
+    fn sync_week(&mut self, ts_ms: TimestampMs) {
+        let w = week_of_day(shifted_day(ts_ms, self.day_offset_ms));
+        if w > self.week {
+            self.week = w;
+            self.week_gross = 0.0;
+            self.week_net = 0.0;
+            self.week_best_gross = None;
+            self.week_best_net = None;
         }
     }
 
@@ -115,16 +182,19 @@ impl DayStats {
 
     /// Start a new accounting day when the UTC date changed. Returns true on rollover.
     pub fn roll_if_new_day(&mut self, ts_ms: TimestampMs, equity: f64, balance: f64) -> bool {
-        if utc_day(ts_ms) != self.day {
+        if shifted_day(ts_ms, self.day_offset_ms) != self.day {
             // The losing streak is about the strategy's recent behaviour, not the calendar.
             let (streak, last_loss) = (self.consecutive_losses, self.last_loss_ms);
             let month = (self.month, self.month_gross, self.month_net, self.month_best_gross, self.month_best_net);
-            *self = DayStats::new(ts_ms, equity, balance);
+            let week = (self.week, self.week_gross, self.week_net, self.week_best_gross, self.week_best_net);
+            *self = DayStats::new_shifted(ts_ms, equity, balance, self.day_offset_ms);
             self.consecutive_losses = streak;
             self.last_loss_ms = last_loss;
-            // The month carries over the day change; it restarts only in a new month.
+            // The month and the week carry over the day change; they restart only in a new one.
             (self.month, self.month_gross, self.month_net, self.month_best_gross, self.month_best_net) = month;
+            (self.week, self.week_gross, self.week_net, self.week_best_gross, self.week_best_net) = week;
             self.sync_month(ts_ms);
+            self.sync_week(ts_ms);
             true
         } else {
             false
@@ -132,10 +202,16 @@ impl DayStats {
     }
 
     pub fn on_deal(&mut self, d: &Deal) {
-        if utc_day(d.ts_ms) != self.day {
+        if shifted_day(d.ts_ms, self.day_offset_ms) != self.day {
             return;
         }
         self.sync_month(d.ts_ms);
+        self.sync_week(d.ts_ms);
+        self.week_gross += d.profit;
+        self.week_net += d.net();
+        let (wg, wn) = (self.week_gross, self.week_net);
+        self.week_best_gross = Some(self.week_best_gross.map_or(wg, |b| b.max(wg)));
+        self.week_best_net = Some(self.week_best_net.map_or(wn, |b| b.max(wn)));
         self.month_gross += d.profit;
         self.month_net += d.net();
         let (mg, mn) = (self.month_gross, self.month_net);

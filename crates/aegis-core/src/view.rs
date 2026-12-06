@@ -277,6 +277,18 @@ pub struct EngineView {
     pub tick: crate::tickflow::TickView,
     #[serde(default)]
     pub news_intel: crate::newsintel::NewsIntelView,
+    /// Strategy Studio: V1–V6, user strategies, launches, explained signals, Quick Lab.
+    #[serde(default)]
+    pub studio: crate::studio::StudioView,
+    /// AI Assistant conversation and pending confirmations.
+    #[serde(default)]
+    pub assistant: crate::assistant::AssistantView,
+    /// Configuration profiles (demo / real) and the configuration change history.
+    #[serde(default)]
+    pub profiles: crate::profiles::ProfilesView,
+    /// Daily / weekly / monthly objectives, limits and the execution state banner.
+    #[serde(default)]
+    pub objectives: crate::profiles::ObjectivesView,
     pub now_ms: TimestampMs,
     pub started_ms: TimestampMs,
     pub version: String,

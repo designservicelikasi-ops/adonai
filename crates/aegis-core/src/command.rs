@@ -134,6 +134,88 @@ pub enum Command {
     CollectTickHistory { symbol: String, hours: i64 },
     /// News Intelligence: query the sources now (each within its own rate limit).
     NewsRefresh,
+    // ---- Strategy Studio
+    /// Create a user strategy (`id` empty: rules, or a variant of `base`) or save a new
+    /// version of an existing one. Every save is versioned and audited.
+    StrategySave {
+        #[serde(default)]
+        id: Option<String>,
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        base: Option<String>,
+        params: serde_json::Value,
+        #[serde(default)]
+        note: String,
+    },
+    StrategyDuplicate {
+        id: String,
+        #[serde(default)]
+        name: Option<String>,
+    },
+    StrategyArchive { id: String, archived: bool },
+    /// Return to an earlier version (recorded as a new version).
+    StrategyRollback { id: String, version: u32 },
+    /// JSON document of a strategy (format "aegis-strategy").
+    StrategyExport { id: String },
+    /// Import a document produced by `StrategyExport` (always as a new strategy).
+    StrategyImport { data: serde_json::Value },
+    /// Sentence → proposed rules (nothing saved).
+    StrategyFromText { text: String },
+    /// Quick Lab: validation, logic check, current ticks, quick backtest on archived ticks.
+    QuickLab(crate::studio::QuickLabRequest),
+    /// What a launch would do (account, strategy, parameters, phrase REAL needs).
+    LaunchPreview { id: String, kind: crate::studio::LaunchKind, symbols: Vec<String> },
+    /// Launch a strategy by hand on FORWARD (simulation), DEMO or REAL. REAL needs
+    /// `confirmation` = "<login> J'ACCEPTE LE RISQUE REEL" and a duration.
+    LaunchStrategy {
+        id: String,
+        kind: crate::studio::LaunchKind,
+        symbols: Vec<String>,
+        #[serde(default)]
+        confirmation: String,
+        #[serde(default)]
+        duration_minutes: Option<i64>,
+        #[serde(default)]
+        probability_gate: bool,
+        #[serde(default)]
+        note: String,
+    },
+    /// Suspend / resume a launch (evaluated, no new entry while paused).
+    PauseLaunch { launch_id: String, paused: bool },
+    /// Stop (revoke) a launch. Open positions stay managed.
+    StopLaunch {
+        launch_id: String,
+        #[serde(default)]
+        reason: String,
+    },
+    // ---- AI Assistant
+    /// A message to the assistant. It reads the engine's real state; sensitive changes
+    /// come back as a proposal to confirm.
+    Assistant { message: String },
+    AssistantConfirm { action_id: String },
+    AssistantCancel { action_id: String },
+    // ---- Objectives, limits, profiles
+    /// Weekly / monthly objectives, reset hour, time zone, policy, extra daily limits.
+    SetObjectives(crate::profiles::Objectives),
+    /// "resume" (after an execution-error pause), "confirm_close" / "dismiss_close"
+    /// (closure proposed when an objective is reached with the "close confirmed" policy).
+    ObjectivesAction { action: String },
+    /// Save the current settings as a profile (or overwrite one).
+    ProfileSave { name: String, kind: crate::profiles::ProfileKind, account: crate::profiles::AccountScope, #[serde(default)] note: String },
+    ProfileDuplicate { name: String, new_name: String },
+    ProfileRename { name: String, new_name: String },
+    ProfileDelete { name: String },
+    /// Apply a profile (a backup of the current settings is taken first).
+    ProfileApply { name: String },
+    /// Differences between two profiles.
+    ProfileCompare { a: String, b: String },
+    ProfileExport { name: String },
+    ProfileImport { data: serde_json::Value },
+    /// Restore the settings saved before a change (backup id from the change history).
+    RestoreSettings { backup_id: String },
+    /// Interface preferences (theme…), stored by the engine.
+    SetUiPrefs { prefs: serde_json::Value },
     Shutdown,
 }
 
@@ -148,6 +230,7 @@ pub(crate) enum Internal {
     NewsIntelFetched { id: String, result: Result<aegis_news::intel::FetchOutcome, aegis_news::intel::FetchError> },
     NewsReactions { reactions: Vec<crate::newsintel::Reaction>, studied: Vec<String> },
     TickBacktestDone { reply: oneshot::Sender<Reply>, req: crate::tickflow::TickBacktestRequest, outcome: crate::tickflow::TickBacktestOutcome },
+    QuickLabDone { reply: oneshot::Sender<Reply>, head: serde_json::Value, req: crate::tickflow::TickBacktestRequest, outcome: crate::tickflow::TickBacktestOutcome },
 }
 
 fn seg_view(s: &SegmentResult) -> BacktestSegmentView {
@@ -218,6 +301,54 @@ impl Engine {
             Command::TickLab { action } => self.cmd_ticklab(&action),
             Command::CollectTickHistory { symbol, hours } => self.cmd_collect_ticks(&symbol, hours),
             Command::NewsRefresh => self.cmd_news_refresh(),
+            Command::StrategySave { id, name, base, params, note } => self.cmd_strategy_save(id, name, base, params, note, "user").await,
+            Command::StrategyDuplicate { id, name } => self.cmd_strategy_duplicate(&id, name).await,
+            Command::StrategyArchive { id, archived } => self.cmd_strategy_archive(&id, archived).await,
+            Command::StrategyRollback { id, version } => self.cmd_strategy_rollback(&id, version).await,
+            Command::StrategyExport { id } => self.cmd_strategy_export(&id),
+            Command::StrategyImport { data } => self.cmd_strategy_import(data).await,
+            Command::StrategyFromText { text } => self.cmd_strategy_from_text(&text),
+            Command::QuickLab(req) => {
+                self.start_quicklab(req, reply);
+                self.publish().await;
+                return;
+            }
+            Command::LaunchPreview { id, kind, symbols } => self.launch_preview(&id, kind, &symbols).map(|v| v.to_string()),
+            Command::LaunchStrategy { id, kind, symbols, confirmation, duration_minutes, probability_gate, note } => {
+                // Checks first, then the autonomy the launch needs (granted here, on the user
+                // command path only), then the launch itself.
+                let launch_id = new_id("launch");
+                match self.launch_check(&id, kind, symbols.clone()).and_then(|syms| self.launch_grant_needed(&launch_id, &id, kind, &syms, &confirmation, duration_minutes)) {
+                    Err(e) => Err(e),
+                    Ok(grant) => {
+                        let granted = match grant {
+                            Some(req) => self.grant_autonomy(req, &confirmation).await.map(|_| ()),
+                            None => Ok(()),
+                        };
+                        match granted {
+                            Ok(()) => self.cmd_launch(Some(launch_id), &id, kind, symbols, probability_gate, note, "user").await,
+                            Err(e) => Err(e),
+                        }
+                    }
+                }
+            }
+            Command::PauseLaunch { launch_id, paused } => self.cmd_launch_pause(&launch_id, paused).await,
+            Command::StopLaunch { launch_id, reason } => self.cmd_launch_stop(&launch_id, &reason, "user").await,
+            Command::Assistant { message } => self.assistant_message(&message).await,
+            Command::AssistantConfirm { action_id } => self.assistant_confirm(&action_id).await,
+            Command::AssistantCancel { action_id } => self.assistant_cancel(&action_id),
+            Command::SetObjectives(o) => self.cmd_set_objectives(o, "user").await,
+            Command::ObjectivesAction { action } => self.cmd_objectives_action(&action).await,
+            Command::ProfileSave { name, kind, account, note } => self.cmd_profile_save(&name, kind, account, note).await,
+            Command::ProfileDuplicate { name, new_name } => self.cmd_profile_duplicate(&name, &new_name).await,
+            Command::ProfileRename { name, new_name } => self.cmd_profile_rename(&name, &new_name).await,
+            Command::ProfileDelete { name } => self.cmd_profile_delete(&name).await,
+            Command::ProfileApply { name } => self.cmd_profile_apply(&name).await,
+            Command::ProfileCompare { a, b } => self.cmd_profile_compare(&a, &b),
+            Command::ProfileExport { name } => self.cmd_profile_export(&name),
+            Command::ProfileImport { data } => self.cmd_profile_import(data).await,
+            Command::RestoreSettings { backup_id } => self.cmd_restore_settings(&backup_id).await,
+            Command::SetUiPrefs { prefs } => self.cmd_ui_prefs(prefs).await,
             Command::Kill { reason } => {
                 let reason = if reason.trim().is_empty() { "arrêt manuel".to_string() } else { reason };
                 self.engage_kill(&reason, "user").await;
@@ -242,6 +373,7 @@ impl Engine {
                 }),
             },
             Command::SetRiskConfig(cfg) => {
+                let before = serde_json::to_value(self.risk.config()).unwrap_or_default();
                 let r = match self.risk.set_config(cfg.clone()) {
                     Ok(()) => match self.store.save_risk_config("user", &serde_json::to_value(&cfg).unwrap_or_default()).await {
                         Ok(v) => {
@@ -255,6 +387,9 @@ impl Engine {
                 };
                 // The shadow uses the same commission assumption as the risk engine.
                 self.shadow_config();
+                if r.is_ok() {
+                    self.record_change("user", "configuration de risque", &before, &serde_json::to_value(&cfg).unwrap_or_default(), None).await;
+                }
                 r
             }
             Command::SetStrategyEnabled { id, enabled } => {
@@ -587,6 +722,11 @@ impl Engine {
             Internal::NewsFetched(results) => self.on_news(results).await,
             Internal::NewsIntelFetched { id, result } => self.on_news_intel_fetched(id, result).await,
             Internal::NewsReactions { reactions, studied } => self.on_news_reactions(reactions, studied).await,
+            Internal::QuickLabDone { reply, head, req, outcome } => {
+                let r = self.on_quicklab_done(head, req, outcome).await;
+                let _ = reply.send(r);
+                self.publish().await;
+            }
             Internal::TickBacktestDone { reply, req, outcome } => {
                 let r = self.on_tick_backtest_done(req, outcome).await;
                 let _ = reply.send(r);

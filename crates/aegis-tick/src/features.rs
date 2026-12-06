@@ -97,6 +97,9 @@ pub struct WindowFeatures {
 /// Everything known about the tick stream at one instant.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct TickFeatures {
+    /// Instrument (set by the engine; empty in pure computations).
+    #[serde(default)]
+    pub symbol: String,
     pub ts_ms: TimestampMs,
     pub bid: f64,
     pub ask: f64,
@@ -236,6 +239,7 @@ impl TickWindows {
             "rafale"
         };
         Some(TickFeatures {
+            symbol: String::new(),
             ts_ms: end,
             bid: last.bid,
             ask: last.ask,

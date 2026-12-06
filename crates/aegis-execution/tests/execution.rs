@@ -59,7 +59,7 @@ impl Rig {
         };
         let proposal = TradeProposal {
             decision_id, strategy_id: "s".into(), symbol: "EURUSD".into(), side: Side::Buy, kind, entry_price: entry, sl, tp,
-            win_probability: Some(0.8), probability_source: "test".into(), claimed_risk_amount: None, requested_volume: None,
+            win_probability: Some(0.8), probability_source: "test".into(), claimed_risk_amount: None, requested_volume: None, manual_launch: None, probability_gate: true,
         };
         let ctx = RiskContext {
             now_ms: NOW, mode: Mode::DemoAuto, connected: true, terminal: Some(TerminalKind::Mt5), account: Some(&account), specs: &specs,

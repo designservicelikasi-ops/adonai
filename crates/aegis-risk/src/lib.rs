@@ -19,7 +19,7 @@ pub use stops::{plan_stop, StopCandidate, StopMode, StopPlan, StopPolicy, StopRo
 pub use protection::{ExpectedLevels, ProtectionAction, ProtectionGuard, ProtectionIncident, MAX_RESTORE_ATTEMPTS, MODIFY_VERIFY_MS};
 pub use goal::{goal_status, DailyGoal, GoalBasis, GoalPeriod, GoalPolicy, GoalStatus};
 pub use costs::{estimate_costs, evaluate_micro_profit, target_feasibility, CostBreakdown, MicroProfitEvaluation, TargetFeasibility};
-pub use day::{drawdown_pct, floating_pnl, DayStats};
+pub use day::{day_offset, drawdown_pct, floating_pnl, next_reset_ms, shifted_day, week_of_day, DayStats};
 pub use engine::{
     currencies_of, per_lot_loss, size_volume, size_volume_scaled, Check, KillPlan, KillSwitchState, RiskAssessment, RiskContext, RiskEngine, TradeProposal,
     KILL_RESET_PHRASE,

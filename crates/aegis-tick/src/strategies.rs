@@ -22,13 +22,24 @@ pub struct TickSignal {
 }
 
 pub trait TickStrategy: Send + Sync {
-    fn id(&self) -> &'static str;
-    fn name(&self) -> &'static str;
-    fn description(&self) -> &'static str;
+    fn id(&self) -> &str;
+    fn name(&self) -> &str;
+    fn description(&self) -> &str;
     fn params(&self) -> serde_json::Value;
     /// Replace parameters; refused when invalid (the old ones stay).
     fn set_params(&mut self, v: &serde_json::Value) -> Result<(), String>;
     fn evaluate(&self, f: &TickFeatures, ctx: &MarketContext) -> Option<TickSignal>;
+    /// The strategy places no individual stop-loss of its own (HIGH RISK option). The engine
+    /// still puts the Risk Guardian's emergency stop at the broker: it is never disabled.
+    fn no_individual_stop(&self) -> bool {
+        false
+    }
+    /// Internal state worth showing (V6 selection, confirmation counters), per symbol.
+    fn diagnostics(&self) -> Option<serde_json::Value> {
+        None
+    }
+    /// Feedback from the engine (recent results per strategy, for V6). Ignored by default.
+    fn feedback(&self, _v: &serde_json::Value) {}
 }
 
 fn side_of(x: f64) -> Side {
@@ -60,16 +71,21 @@ pub struct Exits {
     pub sl_min_points: f64,
     /// Never trade when the spread exceeds this many points.
     pub max_spread_points: f64,
+    /// HIGH RISK: no individual stop-loss from the strategy. The exit intelligence manages
+    /// the position and the Risk Guardian still places its emergency stop at the broker
+    /// (sized on `risk.max_loss_per_position_pct`): exposure limits, daily limits and the
+    /// emergency stop stay active. Used by the V6 router / rule strategies when selected.
+    pub no_individual_stop: bool,
 }
 
 impl Default for Exits {
     fn default() -> Self {
-        Exits { tp_min_points: 8.0, tp_vol_mult: 0.6, tp_spread_mult: 3.0, sl_to_tp: 1.5, sl_min_points: 10.0, max_spread_points: 25.0 }
+        Exits { tp_min_points: 8.0, tp_vol_mult: 0.6, tp_spread_mult: 3.0, sl_to_tp: 1.5, sl_min_points: 10.0, max_spread_points: 25.0, no_individual_stop: false }
     }
 }
 
 impl Exits {
-    fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), String> {
         let ok = |v: f64, lo: f64, hi: f64| v.is_finite() && v >= lo && v <= hi;
         if !ok(self.tp_min_points, 1.0, 10_000.0) || !ok(self.tp_vol_mult, 0.0, 20.0) || !ok(self.tp_spread_mult, 1.0, 50.0) {
             return Err("cible invalide".into());
@@ -79,14 +95,14 @@ impl Exits {
         }
         Ok(())
     }
-    fn distances(&self, f: &TickFeatures) -> (f64, f64) {
+    pub fn distances(&self, f: &TickFeatures) -> (f64, f64) {
         let w = f.w(10_000);
         let vol_move = w.micro_volatility * (w.ticks.max(1) as f64).sqrt();
         let tp = self.tp_min_points.max(self.tp_vol_mult * vol_move).max(self.tp_spread_mult * f.spread_points);
         let sl = (self.sl_to_tp * tp).max(self.sl_min_points);
         (tp, sl)
     }
-    fn spread_ok(&self, f: &TickFeatures) -> bool {
+    pub fn spread_ok(&self, f: &TickFeatures) -> bool {
         f.spread_points <= self.max_spread_points
     }
 }
@@ -753,9 +769,19 @@ pub fn default_tick_strategies() -> Vec<Box<dyn TickStrategy>> {
     ]
 }
 
-/// Build one strategy by id with stored parameters (empty object = defaults).
+/// Build one strategy by id with stored parameters (empty object = defaults): the ten
+/// research tick strategies, the named V1–V6, or a user rule strategy (`custom_…`, whose
+/// parameters are its [`crate::rules::RuleSpec`]).
 pub fn build_tick_strategy(id: &str, params: &serde_json::Value) -> Result<Box<dyn TickStrategy>, String> {
-    let mut s = default_tick_strategies().into_iter().find(|s| s.id() == id).ok_or_else(|| format!("stratégie tick inconnue: {id}"))?;
+    if crate::rules::is_custom_id(id) {
+        let spec: crate::rules::RuleSpec = serde_json::from_value(params.clone()).map_err(|e| format!("règles de {id} illisibles: {e}"))?;
+        return Ok(Box::new(crate::rules::RuleStrategy::new(id, spec)?));
+    }
+    let mut s = default_tick_strategies()
+        .into_iter()
+        .chain(crate::named::named_strategies())
+        .find(|s| s.id() == id)
+        .ok_or_else(|| format!("stratégie tick inconnue: {id}"))?;
     if !params.is_null() && params != &serde_json::json!({}) {
         s.set_params(params)?;
     }

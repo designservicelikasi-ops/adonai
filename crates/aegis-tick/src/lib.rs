@@ -20,7 +20,11 @@ pub mod backtest;
 pub mod exit;
 pub mod features;
 pub mod fusion;
+pub mod indic;
 pub mod learn;
+pub mod named;
+pub mod nl;
+pub mod rules;
 pub mod sequencer;
 pub mod strategies;
 

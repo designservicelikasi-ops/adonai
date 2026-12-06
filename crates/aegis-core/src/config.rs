@@ -183,6 +183,23 @@ pub struct EngineConfig {
     pub ticklab: aegis_ticklab::LabConfig,
     /// AEGIS 3.0 News Intelligence (external sources, clusters, shocks, market reactions).
     pub news_intel: crate::newsintel::NewsIntelSection,
+    /// Strategy Studio (named V1–V6, user strategies, manual launches, Quick Lab).
+    pub studio: StudioSection,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct StudioSection {
+    /// A strategy WITHOUT an individual stop-loss still gets the Risk Guardian's emergency
+    /// stop at the broker, at this multiple of the strategy's stop distance (and the volume
+    /// is sized on it, so the risk per trade stays within the limit).
+    pub no_stop_emergency_multiple: f64,
+}
+
+impl Default for StudioSection {
+    fn default() -> Self {
+        StudioSection { no_stop_emergency_multiple: 4.0 }
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -218,6 +235,9 @@ impl EngineConfig {
         self.micro.validate().map_err(ConfigLoadError::Invalid)?;
         self.models.validate().map_err(ConfigLoadError::Invalid)?;
         self.tick.validate().map_err(ConfigLoadError::Invalid)?;
+        if !(self.studio.no_stop_emergency_multiple.is_finite() && (1.5..=20.0).contains(&self.studio.no_stop_emergency_multiple)) {
+            return Err(ConfigLoadError::Invalid("studio.no_stop_emergency_multiple must be within 1.5..20".into()));
+        }
         self.ticklab.validate().map_err(ConfigLoadError::Invalid)?;
         self.news_intel.validate().map_err(ConfigLoadError::Invalid)?;
         if self.autonomy.default_profile.needs_grant() {

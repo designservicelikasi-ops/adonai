@@ -95,7 +95,7 @@ async fn two_thousand_round_trips_in_one_day() {
             win_probability: Some(0.72),
             probability_source: "capacity test".into(),
             claimed_risk_amount: None,
-            requested_volume: Some(0.01),
+            requested_volume: Some(0.01), manual_launch: None, probability_gate: true,
         };
         let positions = broker.positions().to_vec();
         let ctx = RiskContext {

@@ -46,6 +46,7 @@ pub enum GoalPolicy {
 pub enum GoalPeriod {
     #[default]
     Day,
+    Week,
     Month,
 }
 
@@ -53,12 +54,14 @@ impl GoalPeriod {
     pub fn label(self) -> &'static str {
         match self {
             GoalPeriod::Day => "journalier",
+            GoalPeriod::Week => "hebdomadaire",
             GoalPeriod::Month => "mensuel",
         }
     }
     fn rest(self) -> &'static str {
         match self {
             GoalPeriod::Day => "la journée",
+            GoalPeriod::Week => "la semaine",
             GoalPeriod::Month => "le mois",
         }
     }
@@ -124,6 +127,8 @@ pub fn goal_status(goal: &DailyGoal, day: &DayStats) -> GoalStatus {
     let (achieved, best) = match (goal.period, goal.basis) {
         (GoalPeriod::Day, GoalBasis::Gross) => (day.realized_gross, day.goal_best_gross),
         (GoalPeriod::Day, GoalBasis::Net) => (day.realized_net(), day.goal_best_net),
+        (GoalPeriod::Week, GoalBasis::Gross) => (day.week_gross, day.week_best_gross),
+        (GoalPeriod::Week, GoalBasis::Net) => (day.week_net, day.week_best_net),
         (GoalPeriod::Month, GoalBasis::Gross) => (day.month_gross, day.month_best_gross),
         (GoalPeriod::Month, GoalBasis::Net) => (day.month_net, day.month_best_net),
     };
@@ -215,6 +220,30 @@ mod tests {
         d.roll_if_new_day(nov2 + 30 * DAY, 1_000.0, 1_000.0);
         assert_eq!((d.month_net, d.month_best_net), (0.0, None));
         assert!(!goal_status(&goal, &d).blocks_entries);
+    }
+
+    #[test]
+    fn weekly_goal_and_shifted_reset_hour() {
+        const H: i64 = 3_600_000;
+        // 2026-11-02 00:00 UTC is a Monday.
+        let mon = 1_793_577_600_000;
+        assert_eq!(crate::day::week_of_day(crate::day::shifted_day(mon, 0)), crate::day::week_of_day(crate::day::shifted_day(mon + 6 * 24 * H, 0)));
+        assert_ne!(crate::day::week_of_day(crate::day::shifted_day(mon - 1, 0)), crate::day::week_of_day(crate::day::shifted_day(mon, 0)));
+        // Reset at 22:00 in UTC+1 = 21:00 UTC.
+        let off = crate::day::day_offset(22, 60);
+        let mut d = DayStats::new_shifted(mon + 20 * H, 1_000.0, 1_000.0, off);
+        assert!(!d.roll_if_new_day(mon + 20 * H + 59 * 60_000, 1_000.0, 1_000.0), "20:59 UTC: same day");
+        assert!(d.roll_if_new_day(mon + 21 * H, 1_000.0, 1_000.0), "21:00 UTC = 22:00 local: new day");
+        assert_eq!(crate::day::next_reset_ms(mon + 21 * H, off), mon + 45 * H);
+        assert_eq!(d.day_offset_ms, off, "the offset survives the roll");
+        // Weekly totals carry across days and feed a weekly goal.
+        let goal = DailyGoal { period: GoalPeriod::Week, amount: 20.0, ..Default::default() };
+        d.on_deal(&Deal { ts_ms: mon + 22 * H, ..deal(12.0, 0.0) });
+        d.roll_if_new_day(mon + 45 * H, 1_012.0, 1_012.0);
+        d.on_deal(&Deal { ts_ms: mon + 46 * H, ..deal(9.0, 0.0) });
+        let s = goal_status(&goal, &d);
+        assert!(s.reached && s.blocks_entries && s.detail.contains("hebdomadaire"), "{}", s.detail);
+        assert_eq!(d.realized_net(), 9.0, "the day only holds today's deal");
     }
 
     #[test]

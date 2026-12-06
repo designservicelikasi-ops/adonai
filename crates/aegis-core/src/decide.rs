@@ -18,6 +18,17 @@ pub(crate) struct EntrySource {
     pub regime: Regime,
     /// Set for tick decisions (AEGIS 3.0 tick-first pipeline).
     pub tick: Option<TickEntry>,
+    /// Set when the strategy was launched by hand by the user (Strategy Studio).
+    pub launch: Option<LaunchRef>,
+}
+
+/// What the entry pipeline needs to know about a manual launch.
+#[derive(Debug, Clone)]
+pub(crate) struct LaunchRef {
+    pub launch_id: String,
+    /// Apply the probability threshold and the expected-net check (off by default).
+    pub probability_gate: bool,
+    pub account_kind: crate::studio::LaunchKind,
 }
 
 /// What a tick decision brings to the common entry pipeline.
@@ -30,6 +41,10 @@ pub(crate) struct TickEntry {
     pub news_state: String,
     pub virtual_sl: bool,
     pub emergency_sl_multiple: f64,
+    /// HIGH RISK option of the strategy: no tight stop; the broker keeps the emergency stop.
+    pub no_individual_stop: bool,
+    pub launch_id: Option<String>,
+    pub sub_strategy: Option<String>,
 }
 
 /// Summary returned by the entry pipeline.
@@ -126,7 +141,7 @@ impl Engine {
         let now = now_ms();
         let regime = self.market.snapshot(symbol, now).map(|m| m.regime(tf)).unwrap_or(Regime::Unknown);
         let s = &self.strategies[idx];
-        let src = EntrySource { strategy_id: s.strategy.meta().id.clone(), stage: s.stage, regimes_ok: s.strategy.meta().supports_regime(regime), regime, tick: None };
+        let src = EntrySource { strategy_id: s.strategy.meta().id.clone(), stage: s.stage, regimes_ok: s.strategy.meta().supports_regime(regime), regime, tick: None, launch: None };
         self.handle_entry_from(src, symbol, tf, bar_ts, intent).await;
     }
 
@@ -135,7 +150,7 @@ impl Engine {
         let started = std::time::Instant::now();
         let now = now_ms();
         let decision_id = new_id("dec");
-        let EntrySource { strategy_id, stage, regimes_ok, regime, tick } = src;
+        let EntrySource { strategy_id, stage, regimes_ok, regime, tick, launch } = src;
         let is_tick = tick.is_some();
         let evidence_tf = if is_tick { "TICK" } else { tf.as_str() };
         let terminal = self.terminal();
@@ -166,12 +181,39 @@ impl Engine {
         let enabled = self.symbol_enabled(symbol);
         checks.push(check("instrument_actif", enabled, if enabled { format!("{symbol} activé") } else { format!("{symbol} désactivé par l'utilisateur: aucune nouvelle entrée") }));
         checks.push(check("base_de_donnees", self.db_ok, if self.db_ok { "base accessible" } else { "base de données indisponible: aucune entrée possible" }));
-        let stage_ok = match self.mode {
-            Mode::Monitor => true,
-            Mode::DemoAuto => matches!(stage, StrategyStage::Demo | StrategyStage::LiveApproved),
-            Mode::LiveAuto => stage == StrategyStage::LiveApproved,
-        };
-        checks.push(check("stade_strategie", stage_ok, format!("stratégie au stade « {} » en mode {}", stage.label(), self.mode.label())));
+        match &launch {
+            // A strategy the user launched by hand is never refused for its research stage
+            // (not Champion, not validated): the launch itself is the user's decision. It must
+            // match the account it was launched for.
+            Some(l) => {
+                let account_ok = match l.account_kind {
+                    crate::studio::LaunchKind::Demo => self.mode == Mode::DemoAuto,
+                    crate::studio::LaunchKind::Real => self.mode == Mode::LiveAuto,
+                    crate::studio::LaunchKind::Forward => self.mode == Mode::Monitor,
+                };
+                checks.push(check("lancement_manuel", account_ok, format!(
+                    "lancement manuel {} ({}) en mode {}{}",
+                    l.launch_id,
+                    l.account_kind.label(),
+                    self.mode.label(),
+                    if account_ok { "" } else { ": le mode ne correspond pas au compte du lancement" }
+                )));
+            }
+            None => {
+                let stage_ok = match self.mode {
+                    Mode::Monitor => true,
+                    Mode::DemoAuto => matches!(stage, StrategyStage::Demo | StrategyStage::LiveApproved),
+                    Mode::LiveAuto => stage == StrategyStage::LiveApproved,
+                };
+                checks.push(check("stade_strategie", stage_ok, format!("stratégie au stade « {} » en mode {}", stage.label(), self.mode.label())));
+            }
+        }
+        // Objectives (daily / weekly / monthly targets, loss amount, execution-error pause).
+        match self.objectives_block() {
+            Some(why) => checks.push(check("objectifs", false, why)),
+            None if self.profiles.p.objectives.enabled => checks.push(check("objectifs", true, "objectifs: aucune limite atteinte")),
+            None => {}
+        }
         checks.push(check("regime_marche", regimes_ok, format!("régime actuel: {}", regime.label())));
         let quality = self.market.quality(symbol, now);
         let blocking: Vec<String> = quality.iter().filter(|i| i.blocks_trading()).map(|i| i.describe()).collect();
@@ -315,6 +357,8 @@ impl Engine {
             probability_source,
             claimed_risk_amount: None,
             requested_volume,
+            manual_launch: launch.as_ref().map(|l| l.launch_id.clone()),
+            probability_gate: launch.as_ref().is_none_or(|l| l.probability_gate),
         };
         // Freshness is judged on the engine clock (receive time), not the broker clock.
         let fresh_tick = last.map(|(t, received)| Tick { ts_ms: received, ..t });
@@ -537,6 +581,7 @@ impl Engine {
         self.log("error", "risk", format!("ARRÊT D'URGENCE engagé par {actor}: {reason} — nouvelles entrées bloquées"));
         self.kill_plan_pending = true;
         self.apply_kill_plan().await;
+        self.studio_pause_all("arrêt d'urgence").await;
     }
 
     /// Apply the configured policy to AEGIS's own pending orders and positions.

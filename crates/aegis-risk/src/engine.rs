@@ -99,6 +99,14 @@ pub struct TradeProposal {
     pub claimed_risk_amount: Option<f64>,
     /// Optional volume cap requested by the caller. Can only reduce the size.
     pub requested_volume: Option<f64>,
+    /// Set when the trade comes from a strategy the USER launched by hand (launch id).
+    #[serde(default)]
+    pub manual_launch: Option<String>,
+    /// For a manual launch: the probability threshold and the expected-net check apply
+    /// (true) or are only reported (false, the default of a launch: a strategy is never
+    /// blocked only because no validated probability exists). Every other limit applies.
+    #[serde(default)]
+    pub probability_gate: bool,
 }
 
 /// Everything the engine needs to know about the world, supplied by the caller.
@@ -533,22 +541,31 @@ impl RiskEngine {
                         Side::Buy => cfg.buy_min_probability,
                         Side::Sell => cfg.sell_min_probability,
                     };
+                    // A strategy launched by hand is never blocked only because no validated
+                    // probability exists: unless its launch asks for the gate, both checks are
+                    // reported (passed) with what is known. Costs, sizes, exposure and every
+                    // limit above still apply.
+                    let informative = p.manual_launch.as_ref().filter(|_| !p.probability_gate);
+                    let tag = |d: String| match informative {
+                        Some(l) => format!("{d} — lancement manuel {l}: contrôle informatif, non bloquant"),
+                        None => d,
+                    };
                     match micro.win_probability {
-                        Some(prob) => c.add("seuil_probabilite", prob >= min_p, format!(
+                        Some(prob) => c.add("seuil_probabilite", informative.is_some() || prob >= min_p, tag(format!(
                             "P(TP avant SL) {:.1} % (minimum {} {:.1} %)", prob * 100.0, p.side.as_str(), min_p * 100.0
-                        )),
-                        None => c.add("seuil_probabilite", false, "aucune probabilité calibrée disponible"),
+                        ))),
+                        None => c.add("seuil_probabilite", informative.is_some(), tag("aucune probabilité calibrée disponible".into())),
                     };
                     match micro.expected_net {
                         Some(net) => {
-                            c.add("esperance_nette", net >= cfg.min_net_expected_profit && net > 0.0, format!(
+                            c.add("esperance_nette", informative.is_some() || (net >= cfg.min_net_expected_profit && net > 0.0), tag(format!(
                                 "espérance nette {net:.2} {} (minimum {:.2}); coûts {:.2}; p={:.3} [{}]",
                                 a.currency, cfg.min_net_expected_profit, micro.costs.total(),
                                 micro.win_probability.unwrap_or(f64::NAN), micro.probability_source
-                            ));
+                            )));
                         }
                         None => {
-                            c.add("esperance_nette", false, "aucune probabilité validée: espérance nette non calculable");
+                            c.add("esperance_nette", informative.is_some(), tag("aucune probabilité validée: espérance nette non calculable".into()));
                         }
                     }
                     out.micro = Some(micro);

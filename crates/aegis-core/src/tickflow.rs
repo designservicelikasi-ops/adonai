@@ -138,6 +138,12 @@ pub(crate) struct TickMeta {
     pub news_state: String,
     pub expected_net_points: f64,
     pub cost_points: f64,
+    /// Manual launch that opened the position (Strategy Studio).
+    #[serde(default)]
+    pub launch_id: Option<String>,
+    /// Strategy V6 had chosen when it opened the position.
+    #[serde(default)]
+    pub sub_strategy: Option<String>,
     pub entry_spread_points: f64,
     pub virtual_sl_points: f64,
     pub point: f64,
@@ -560,7 +566,8 @@ impl Engine {
         while st.recent.len() > 600 {
             st.recent.pop_front();
         }
-        let Some(features) = st.win.features() else { return };
+        let Some(mut features) = st.win.features() else { return };
+        features.symbol = symbol.to_string();
         st.features = Some(features.clone());
         // The candle context changes only when a candle closes (flag set by on_closed_bar), and
         // is then recomputed at most once per second (a fast replay can close a candle on every
@@ -576,6 +583,9 @@ impl Engine {
         }
         self.tick_exits(symbol, &features, now).await;
         self.tick_decide(symbol, &features, now).await;
+        // Strategies launched by hand (Strategy Studio): evaluated one by one, independently
+        // of the research fusion above.
+        self.studio_on_tick(symbol, &features, now).await;
         let us = started.elapsed().as_secs_f64() * 1e6;
         let t = &mut self.tick.totals;
         t.evaluations += 1;
@@ -654,6 +664,8 @@ impl Engine {
             news_caution: news.recommendation == aegis_news::Recommendation::Caution,
             news_reason: news.reasons.join(" ; "),
             minutes_since_major_news: since,
+            bars: std::sync::Arc::new(ctx_bars(&self.market.candles_tail(symbol, Timeframe::M1, 300))),
+            bars_tf: "M1".into(),
         }
     }
 
@@ -789,7 +801,11 @@ impl Engine {
                 news_state,
                 virtual_sl: cfg.sl_mode == SlMode::Virtual,
                 emergency_sl_multiple: cfg.emergency_sl_multiple,
+                no_individual_stop: false,
+                launch_id: None,
+                sub_strategy: None,
             }),
+            launch: None,
         };
         let out = self.handle_entry_from(src, symbol, Timeframe::M1, now, intent).await;
         if out.cid.is_some() {
@@ -826,7 +842,11 @@ impl Engine {
             expected_net_points: d.net_target_points,
             cost_points: d.cost_points,
             entry_spread_points: d.features.get("spread_points").copied().unwrap_or(0.0),
-            virtual_sl_points: if t.virtual_sl { sl_distance / p } else { 0.0 },
+            // No individual stop: the exit intelligence manages the position without a
+            // tight stop; the broker keeps the Risk Guardian's emergency stop.
+            virtual_sl_points: if t.virtual_sl && !t.no_individual_stop { sl_distance / p } else { 0.0 },
+            launch_id: t.launch_id.clone(),
+            sub_strategy: t.sub_strategy.clone(),
             point: p,
             opened_ms: now_ms(),
             entry: d.price,
@@ -876,6 +896,7 @@ impl Engine {
         for t in tickets {
             let Some(m) = self.tick.ticket_meta.remove(t) else { continue };
             changed = true;
+            self.studio_note_closed(&m.strategy_id, m.sub_strategy.as_deref(), m.net);
             let e = Experience {
                 id: format!("{kind}-{t}"),
                 ts_ms: now_ms(),
@@ -1361,6 +1382,11 @@ pub struct TickBacktestRequest {
     pub data_origin: String,
 }
 
+/// Closed candles in the form the tick strategies read (secondary context).
+pub(crate) fn ctx_bars(c: &[Candle]) -> Vec<aegis_tick::indic::CtxBar> {
+    c.iter().map(|c| aegis_tick::indic::CtxBar { open_ts: c.open_ts, open: c.open, high: c.high, low: c.low, close: c.close }).collect()
+}
+
 fn default_volume() -> f64 {
     0.01
 }
@@ -1387,6 +1413,26 @@ fn run_tick_backtest(
     candles: &HashMap<Timeframe, Vec<Candle>>,
     news: &[(TimestampMs, String)],
 ) -> TickBacktestOutcome {
+    let built: Vec<(Box<dyn TickStrategy>, f64)> = params.iter().filter_map(|(id, p, w)| build_tick_strategy(id, p).ok().map(|s| (s, *w))).collect();
+    run_tick_backtest_built(root, req, spec, rc, fcfg, fusion_cfg, exit_cfg, built, candles, news)
+}
+
+/// Tick backtest of strategies already built (Quick Lab builds user strategies itself).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn run_tick_backtest_built(
+    root: &std::path::Path,
+    req: &TickBacktestRequest,
+    spec: Option<SymbolSpec>,
+    rc: &aegis_risk::RiskConfig,
+    fcfg: &FeatureConfig,
+    fusion_cfg: &FusionConfig,
+    exit_cfg: &ExitConfig,
+    built: Vec<(Box<dyn TickStrategy>, f64)>,
+    candles: &HashMap<Timeframe, Vec<Candle>>,
+    news: &[(TimestampMs, String)],
+) -> TickBacktestOutcome {
+    let params: Vec<(String, serde_json::Value, f64)> = built.iter().map(|(s, w)| (s.id().to_string(), s.params(), *w)).collect();
+    let params = params.as_slice();
     let spec = spec.ok_or("spécification de l'instrument inconnue (connectez le terminal au moins une fois)")?;
     let lab = TickLab::open(root).map_err(|e| e.to_string())?;
     let to = if req.to_ms > 0 { req.to_ms } else { i64::MAX };
@@ -1398,11 +1444,10 @@ fn run_tick_backtest(
     if ticks.len() < 1_000 {
         return Err(format!("{} ticks archivés pour {} sur la période: au moins 1 000 nécessaires", ticks.len(), req.symbol));
     }
-    let strategies: Vec<Box<dyn TickStrategy>> = params.iter().filter_map(|(id, p, _)| build_tick_strategy(id, p).ok()).collect();
-    if strategies.is_empty() {
+    if built.is_empty() {
         return Err("aucune stratégie tick sélectionnée".into());
     }
-    let refs: Vec<(&dyn TickStrategy, f64)> = strategies.iter().map(|s| (s.as_ref(), params.iter().find(|(i, ..)| i == s.id()).map(|x| x.2).unwrap_or(1.0))).collect();
+    let refs: Vec<(&dyn TickStrategy, f64)> = built.iter().map(|(s, w)| (s.as_ref(), *w)).collect();
     let cfg = aegis_tick::backtest::TickBacktestConfig {
         point: spec.point,
         point_value: spec.price_distance_value(spec.point, 1.0),
@@ -1441,7 +1486,13 @@ fn run_tick_backtest(
         }
         let last_news = news.iter().filter(|(ts, c)| *ts <= t && symbol.contains(c.as_str())).map(|(ts, _)| *ts).max();
         let next_news = news.iter().filter(|(ts, c)| *ts > t && symbol.contains(c.as_str())).map(|(ts, _)| *ts).min();
+        let m1 = candles.get(&Timeframe::M1).map(|all| {
+            let end = all.partition_point(|c| c.open_ts + Timeframe::M1.millis() <= t);
+            ctx_bars(&all[end.saturating_sub(300)..end])
+        });
         let ctx = MarketContext {
+            bars: std::sync::Arc::new(m1.unwrap_or_default()),
+            bars_tf: "M1".into(),
             mtf_bias: if total > 0.0 && score.abs() > 1e-9 { Some((if score > 0.0 { Side::Buy } else { Side::Sell }, (score.abs() / total).min(1.0))) } else { None },
             mtf_summary: "contexte des bougies (historique)".into(),
             news_blocked: last_news.is_some_and(|x| t - x < 30 * 60_000 && t - x >= 0 && t - x < 3 * 60_000) || next_news.is_some_and(|x| x - t < 30 * 60_000),
