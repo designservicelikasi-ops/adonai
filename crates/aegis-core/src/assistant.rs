@@ -41,7 +41,16 @@ pub struct AssistantMessage {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ProposedAction {
-    SaveStrategy { name: String, params: Value },
+    /// `id` None = new strategy; Some = new version of that strategy. `test_symbol`: run
+    /// Quick Lab on it right after saving ("…et teste-la").
+    SaveStrategy {
+        name: String,
+        params: Value,
+        #[serde(default)]
+        id: Option<String>,
+        #[serde(default)]
+        test_symbol: Option<String>,
+    },
     SetObjectives { objectives: Objectives },
     Launch { id: String, kind: LaunchKind, symbols: Vec<String> },
     PauseLaunch { launch_id: String, paused: bool },
@@ -75,7 +84,9 @@ pub fn capabilities() -> Vec<String> {
         "« quelles positions sont ouvertes ? »",
         "« pourquoi V2 attend ? » (ou toute stratégie lancée)",
         "« compare V1 et V2 »",
-        "« crée une stratégie qui achète quand la vitesse des ticks est forte et le spread faible »",
+        "« crée une stratégie basée sur le momentum des ticks et teste-la sur les données disponibles »",
+        "« modifie V2 : cible 12 points, stop 18 points » / « teste V2 sur EURUSD »",
+        "« explique le dernier signal » / « que se passe-t-il sur le marché ? » / « explique les limites de risque »",
         "« quel est mon objectif du jour ? » / « fixe un objectif journalier de 20 » / « objectif hebdomadaire de 2 % »",
         "« quelles erreurs MT5 ? »",
         "« statistiques du jour »",
@@ -172,7 +183,12 @@ impl Engine {
         let intent = self.assistant_intent(&n);
         self.assistant.messages.push_back(AssistantMessage { ts_ms: now, role: "user".into(), text: text.to_string(), intent: Some(intent.to_string()), action_id: None });
         let answer = match intent {
-            "creer_strategie" => self.ai_create_strategy(text),
+            "creer_strategie" => self.ai_create_strategy(text, &n),
+            "modifier_strategie" => self.ai_modify_strategy(text, &n),
+            "tester" => self.ai_test(&n),
+            "signal" => self.ai_signals(&n),
+            "marche" => self.ai_market(&n),
+            "risque" => self.ai_risk(),
             "objectif_fixer" => self.ai_set_objective(&n),
             "lancer" => self.ai_launch(&n),
             "pause" => self.ai_pause_stop(&n, true),
@@ -199,8 +215,15 @@ impl Engine {
         if create {
             return "creer_strategie";
         }
-        if has(n, &["objectif"]) && has(n, &["fixe", "mets", "regle", "definis", "change", "modifie", "met un", "objectif de"]) && first_number(n).is_some() {
+        if has(n, &["objectif"]) && has(n, &["fixe", "mets", "regle", "definis", "definit", "configure", "change", "modifie", "met un", "objectif de", "journalier de", "hebdomadaire de", "mensuel de"]) && first_number(n).is_some() {
             return "objectif_fixer";
+        }
+        let named_strategy = !mentioned_strategies(n, &self.defs_list()).is_empty();
+        if named_strategy && has(n, &["modifie", "change ", "ajuste", "remplace", "regle "]) {
+            return "modifier_strategie";
+        }
+        if has(n, &["teste ", "tester", "testez", "backtest", "quick lab", "essaie ", "essayer"]) && !has(n, &["pourquoi"]) {
+            return "tester";
         }
         if has(n, &["lance ", "lancer ", "demarre", "active la strategie"]) {
             return "lancer";
@@ -211,17 +234,26 @@ impl Engine {
         if has(n, &["arrete", "stoppe", "stop ", "coupe "]) && !has(n, &["pourquoi", "stop loss", "stop-loss"]) {
             return "arreter";
         }
-        if has(n, &["pourquoi"]) && has(n, &["attend", "n entre pas", "ne prend pas", "ne trade pas", "pas de trade", "aucun trade", "bloque", "n achete pas", "ne vend pas", "wait"]) {
+        if has(n, &["pourquoi"]) && has(n, &["attend", "n entre pas", "ne prend pas", "ne trade pas", "pas de trade", "aucun trade", "bloque", "n achete pas", "ne vend pas", "wait", "pas pris", "n a pas", "pas de position", "n ouvre pas", "rien fait"]) {
             return "pourquoi_attend";
         }
         if has(n, &["compare", "comparaison", "difference entre", "meilleure strat"]) {
             return "comparer";
+        }
+        if has(n, &["signal", "signaux"]) {
+            return "signal";
+        }
+        if has(n, &["marche", "mouvement", "le prix", "bouge", "volatil", "tendance"]) && has(n, &["explique", "pourquoi", "que se passe", "analyse", "comment", "que fait", "quoi"]) {
+            return "marche";
         }
         if has(n, &["position"]) {
             return "positions";
         }
         if has(n, &["objectif", "cible du jour", "but du jour"]) {
             return "objectif";
+        }
+        if has(n, &["limite", "risque", "risk guardian", "stop d urgence"]) {
+            return "risque";
         }
         if has(n, &["erreur", "mt5", "rejet", "connexion", "deconnect"]) {
             return "erreurs";
@@ -435,7 +467,7 @@ impl Engine {
 
     // -------------------------------------------------------------- proposals
 
-    fn ai_create_strategy(&mut self, text: &str) -> String {
+    fn ai_create_strategy(&mut self, text: &str, n: &str) -> String {
         let p = aegis_tick::nl::parse_strategy(text);
         let mut t = vec![format!("Stratégie proposée « {} »:", p.spec.name)];
         t.extend(p.rules.iter().map(|r| format!("  • {r}")));
@@ -455,7 +487,9 @@ impl Engine {
         }
         let params = serde_json::to_value(&p.spec).unwrap_or_default();
         self.assistant_say(t.join("\n"), None);
-        self.assistant_propose(format!("enregistrer la stratégie « {} » (version 1, non lancée)", p.spec.name), ProposedAction::SaveStrategy { name: p.spec.name.clone(), params });
+        let test_symbol = if has(n, &["teste", "tester", "test ", "backtest", "essaie"]) { self.test_symbol(n) } else { None };
+        let then = test_symbol.as_ref().map(|s| format!(", puis Quick Lab sur {s} avec les ticks archivés")).unwrap_or_default();
+        self.assistant_propose(format!("enregistrer la stratégie « {} » (version 1, non lancée){then}", p.spec.name), ProposedAction::SaveStrategy { name: p.spec.name.clone(), params, id: None, test_symbol });
         String::new()
     }
 
@@ -527,6 +561,189 @@ impl Engine {
         String::new()
     }
 
+    fn test_origin(&self) -> String {
+        if self.terminal() == Some(TerminalKind::Simulator) { "synthetic".into() } else { "broker".into() }
+    }
+
+    fn test_symbol(&self, n: &str) -> Option<String> {
+        self.known_symbols_in(n).into_iter().next().or_else(|| self.tick.symbols.keys().next().cloned()).or_else(|| self.specs.keys().next().cloned())
+    }
+
+    /// Quick Lab started from the assistant: the report lands in the Studio view.
+    fn quicklab_background(&mut self, req: crate::studio::QuickLabRequest) {
+        let (tx, _rx) = tokio::sync::oneshot::channel();
+        self.start_quicklab(req, tx);
+    }
+
+    fn ai_test(&mut self, n: &str) -> String {
+        let ids = mentioned_strategies(n, &self.defs_list());
+        let Some(id) = ids.first().cloned() else { return "Quelle stratégie tester? Exemple: « teste V2 sur EURUSD ».".into() };
+        let Some(sym) = self.test_symbol(n) else { return "Aucun instrument connu: connectez le terminal (ou le simulateur).".into() };
+        if self.studio.quicklab_running {
+            return "Un Quick Lab est déjà en cours: attendez son résultat.".into();
+        }
+        let origin = self.test_origin();
+        self.quicklab_background(crate::studio::QuickLabRequest { id: Some(id.clone()), params: None, base: None, symbol: sym.clone(), hours: 0, data_origin: origin.clone() });
+        format!(
+            "Quick Lab lancé pour {id} sur {sym} (ticks {} archivés): validation technique, logique, ticks actuels, test historique. Le résultat s'affiche dans Strategy Studio → Quick Lab. C'est un test de recherche, pas une performance future.",
+            if origin == "synthetic" { "du SIMULATEUR" } else { "du broker" }
+        )
+    }
+
+    fn ai_modify_strategy(&mut self, text: &str, n: &str) -> String {
+        let ids = mentioned_strategies(n, &self.defs_list());
+        let Some(id) = ids.first().cloned() else { return "Quelle stratégie modifier?".into() };
+        let Some(d) = self.studio.defs.get(&id).cloned() else { return format!("{id} introuvable") };
+        let mut params = d.params.clone();
+        let mut changes = Vec::new();
+        // New rules for a rule strategy, when the sentence describes conditions.
+        if d.kind == "rules" {
+            let p = aegis_tick::nl::parse_strategy(text);
+            if p.validation == "ok" && (p.spec.buy.is_some() || p.spec.sell.is_some()) {
+                let mut spec = p.spec.clone();
+                spec.name = d.name.clone();
+                params = serde_json::to_value(&spec).unwrap_or(params);
+                changes.push(format!("nouvelles règles: {}", p.rules.join(" / ")));
+                if !p.unrecognized.is_empty() {
+                    changes.push(format!("NON COMPRIS (ignoré): {}", p.unrecognized.join("; ")));
+                }
+            }
+        }
+        // Exits named with a number: "cible 12", "stop 20", "spread max 15".
+        let after = |keys: &[&str]| keys.iter().find_map(|k| n.find(k).and_then(|i| first_number(&n[i + k.len()..])));
+        let set = |params: &mut Value, field: &str, v: f64| {
+            if params.get("exits").is_some() {
+                params["exits"][field] = json!(v);
+            }
+        };
+        if let Some(v) = after(&["take profit", "cible", "tp "]) {
+            set(&mut params, "tp_min_points", v);
+            changes.push(format!("cible minimale {v} pts"));
+        }
+        if let Some(v) = after(&["stop loss", "stop", "sl "]) {
+            set(&mut params, "sl_min_points", v);
+            changes.push(format!("stop minimal {v} pts"));
+        }
+        if let Some(v) = after(&["spread max", "spread maximal", "spread"]) {
+            set(&mut params, "max_spread_points", v);
+            changes.push(format!("spread maximal {v} pts"));
+        }
+        if params == d.params || changes.is_empty() {
+            return format!("Je n'ai trouvé aucune modification applicable à {} (exemples: « modifie V2 : cible 12 points, stop 18 points », ou de nouvelles conditions pour une stratégie personnelle).", d.name);
+        }
+        if let Err(e) = crate::studio::build(&d.id, &d.name, d.base.as_deref(), &params) {
+            return format!("Modification refusée par la validation: {e}");
+        }
+        let running = self.studio.launches.iter().filter(|l| l.active && l.strategy_id == id).count();
+        self.assistant_propose(
+            format!("{} v{} → v{}: {}{}", d.name, d.version, d.version + 1, changes.join("; "), if running > 0 { " (les lancements actifs gardent leur version: relancez pour appliquer)" } else { "" }),
+            ProposedAction::SaveStrategy { name: d.name.clone(), params, id: Some(id), test_symbol: None },
+        );
+        String::new()
+    }
+
+    fn ai_signals(&self, n: &str) -> String {
+        let ids = mentioned_strategies(n, &self.defs_list());
+        let mut lines = Vec::new();
+        for s in self.studio.signals.iter().rev().filter(|s| ids.is_empty() || ids.contains(&s.strategy_id)).filter(|s| s.state != crate::studio::SignalState::Wait).take(3) {
+            lines.push(format!(
+                "{} {} v{} sur {} à {} — prix {:.5}, spread {:.1} pts, régime {}, score interne {} (pas une probabilité).\n  raisons: {}\n  rejets: {}\n  invalidation: {}",
+                s.state.label(),
+                s.strategy_id,
+                s.version,
+                s.symbol,
+                format_ts(s.ts_ms),
+                s.price,
+                s.spread_points,
+                s.regime,
+                s.score.map(|x| format!("{x:.2}")).unwrap_or_else(|| "-".into()),
+                if s.reasons.is_empty() { "-".into() } else { s.reasons.join(" ; ") },
+                if s.rejections.is_empty() { "aucun".into() } else { s.rejections.join(" ; ") },
+                if s.invalidation.is_empty() { "-" } else { &s.invalidation }
+            ));
+        }
+        if ids.is_empty() {
+            for (sym, st) in &self.tick.symbols {
+                if let Some(d) = &st.last_decision {
+                    lines.push(format!("Fusion tick {sym} à {}: {:?} (confiance {:.0} %) — {}{}", format_ts(d.ts_ms), d.action, d.confidence * 100.0, d.reasons.join(" ; "), if d.contradictions.is_empty() { String::new() } else { format!(" | contradictions: {}", d.contradictions.join(" ; ")) }));
+                }
+            }
+        }
+        if lines.is_empty() {
+            "Aucun signal enregistré pour l'instant (aucune stratégie lancée, ou seulement des WAIT).".into()
+        } else {
+            lines.join("\n")
+        }
+    }
+
+    fn ai_market(&self, n: &str) -> String {
+        let mut syms = self.known_symbols_in(n);
+        if syms.is_empty() {
+            syms = self.tick.symbols.keys().cloned().collect();
+        }
+        let mut lines = Vec::new();
+        for sym in syms.iter().take(5) {
+            let Some(st) = self.tick.symbols.get(sym) else { continue };
+            let Some(f) = st.features.as_ref() else {
+                lines.push(format!("{sym}: aucun tick analysé encore."));
+                continue;
+            };
+            let (w2, w10) = (f.w(2_000), f.w(10_000));
+            let (regime, detail) = aegis_tick::indic::classify(st.context.bars.as_slice(), &aegis_tick::indic::RegimeParams::default());
+            let dir = |v: f64| if v > 0.5 { "hausse" } else if v < -0.5 { "baisse" } else { "sans direction nette" };
+            lines.push(format!(
+                "{sym} (tick du {}): sur 2 s {} ({:+.1} pts/s, déséquilibre {:+.2}, {} ticks), sur 10 s {} ({:+.1} pts/s, micro-volatilité {:.1} pts); spread {:.1} pts; activité {}{}.\n  Bougies (contexte secondaire): {} — {}. {}{}",
+                format_ts(f.ts_ms),
+                dir(w2.velocity),
+                w2.velocity,
+                w2.imbalance,
+                w2.ticks,
+                dir(w10.velocity),
+                w10.velocity,
+                w10.micro_volatility,
+                f.spread_points,
+                f.activity,
+                if f.degraded { ", DONNÉES DÉGRADÉES" } else { "" },
+                regime.label(),
+                detail,
+                st.context.mtf_summary,
+                if st.context.news_blocked { format!(" Actualités: entrées suspendues ({}).", st.context.news_reason) } else if st.context.news_caution { format!(" Actualités: prudence ({}).", st.context.news_reason) } else { String::new() }
+            ));
+        }
+        if lines.is_empty() {
+            return "Aucun tick reçu: connectez le terminal MT5 (ou le simulateur).".into();
+        }
+        lines.push("Le déséquilibre compte des variations de prix, pas des volumes acheteurs/vendeurs (MT5 ne les fournit pas en Forex).".into());
+        lines.join("\n")
+    }
+
+    fn ai_risk(&self) -> String {
+        let rc = self.risk.config();
+        let o = &self.profiles.p.objectives;
+        let mut t = vec![
+            format!(
+                "Limites actives: risque {:.2} % par transaction, perte journalière max {:.2} %{}, drawdown max {:.1} % (arrêt d'urgence automatique), {} positions simultanées ({} par instrument), spread max {:.0} pts, {} transactions/jour, pause de {} min après {} pertes de suite{}.",
+                rc.risk_per_trade_pct,
+                rc.max_daily_loss_pct,
+                o.max_daily_loss_amount.filter(|_| o.enabled).map(|a| format!(" et {a:.2} en montant")).unwrap_or_default(),
+                rc.max_drawdown_pct,
+                rc.max_open_positions,
+                rc.max_positions_per_symbol,
+                rc.max_spread_points,
+                rc.max_trades_per_day,
+                rc.loss_cooldown_minutes,
+                rc.max_consecutive_losses,
+                if o.pause_after_exec_errors > 0 { format!(", pause après {} erreurs d'exécution", o.pause_after_exec_errors) } else { String::new() }
+            ),
+            "Le Risk Guardian contrôle chaque entrée (y compris d'une stratégie lancée à la main), pose un stop chez le broker (stop d'urgence même pour une stratégie « sans stop individuel ») et peut tout arrêter.".into(),
+            "Une limite logicielle ne garantit pas un plafond exact de pertes: un gap, un glissement ou une déconnexion peut produire un résultat différent de celui attendu.".into(),
+        ];
+        if let Some(b) = self.objectives_block() {
+            t.push(format!("En ce moment: {b}"));
+        }
+        t.join("\n")
+    }
+
     pub(crate) async fn assistant_confirm(&mut self, action_id: &str) -> Result<String, String> {
         let now = now_ms();
         let p = self.assistant.pending.remove(action_id).ok_or("proposition introuvable ou déjà traitée")?;
@@ -535,7 +752,25 @@ impl Engine {
             return Err("proposition expirée".into());
         }
         let r = match p.action.clone() {
-            ProposedAction::SaveStrategy { name, params } => self.cmd_strategy_save(None, Some(name), None, params, "créée par l'assistant (confirmée)".into(), "user (assistant)").await,
+            ProposedAction::SaveStrategy { name, params, id, test_symbol } => {
+                let note = if id.is_some() { "modifiée par l'assistant (confirmée)" } else { "créée par l'assistant (confirmée)" };
+                let before: Vec<String> = self.studio.defs.keys().cloned().collect();
+                let r = self.cmd_strategy_save(id.clone(), Some(name), None, params, note.into(), "user (assistant)").await;
+                match (&r, test_symbol) {
+                    (Ok(m), Some(sym)) => {
+                        let saved = id.or_else(|| self.studio.defs.keys().find(|k| !before.contains(k)).cloned());
+                        match saved {
+                            Some(sid) => {
+                                let origin = self.test_origin();
+                                self.quicklab_background(crate::studio::QuickLabRequest { id: Some(sid.clone()), params: None, base: None, symbol: sym.clone(), hours: 0, data_origin: origin });
+                                Ok(format!("{m}; Quick Lab lancé sur {sym} pour {sid} (résultat dans Strategy Studio → Quick Lab)"))
+                            }
+                            None => r,
+                        }
+                    }
+                    _ => r,
+                }
+            }
             ProposedAction::SetObjectives { objectives } => self.cmd_set_objectives(objectives, "user (assistant)").await,
             ProposedAction::Launch { id, kind, symbols } => {
                 if kind == LaunchKind::Real {

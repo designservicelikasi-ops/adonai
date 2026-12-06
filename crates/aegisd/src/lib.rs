@@ -127,10 +127,10 @@ struct ResetBody {
 }
 
 /// Fields of the view sent to the dashboard every second (the rest is fetched per page).
-const SUMMARY_KEYS: [&str; 29] = [
+const SUMMARY_KEYS: [&str; 30] = [
     "now_ms", "started_ms", "version", "mode", "live_armed", "live_trading_enabled_in_config", "connection", "bridge", "account",
     "markets", "positions", "position_decisions", "pending", "entry_states", "goal", "day", "peak_equity", "drawdown_pct",
-    "floating_pnl", "daily_net", "daily_net_pct", "daily_halt", "kill", "health", "risk_config", "shadow_dropped", "alerts", "specs", "foreign_tickets",
+    "floating_pnl", "daily_net", "daily_net_pct", "daily_halt", "kill", "health", "risk_config", "shadow_dropped", "alerts", "specs", "foreign_tickets", "objectives",
 ];
 
 fn view_value(st: &ApiState) -> Value {
@@ -177,6 +177,8 @@ fn summary(st: &ApiState) -> Value {
         "sources": ni.get("connectors").and_then(Value::as_array).map(|a| a.iter().filter(|c| c["enabled"] == true).count()),
         "important": clusters,
     }));
+    // Interface preferences (theme) stored by the engine: every window agrees.
+    out.insert("ui_prefs".into(), v["profiles"]["ui_prefs"].clone());
     if let Some(m) = &st.monitor {
         out.insert("system".into(), serde_json::to_value(m.snapshot()).unwrap_or(Value::Null));
     }

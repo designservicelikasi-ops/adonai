@@ -98,6 +98,8 @@ pub struct Objectives {
     pub max_daily_loss_amount: Option<f64>,
     /// New entries pause after this many execution errors in a row (0 = off).
     pub pause_after_exec_errors: u32,
+    /// Length of that pause in minutes; 0 = until the user resumes (default).
+    pub exec_error_pause_minutes: u32,
 }
 
 impl Default for Objectives {
@@ -114,6 +116,7 @@ impl Default for Objectives {
             policy: ObjectivePolicy::StopEntries,
             max_daily_loss_amount: None,
             pause_after_exec_errors: 3,
+            exec_error_pause_minutes: 0,
         }
     }
 }
@@ -138,6 +141,9 @@ impl Objectives {
             if !(l.is_finite() && l > 0.0) {
                 return Err("perte journalière maximale: montant positif attendu".into());
             }
+        }
+        if self.exec_error_pause_minutes > 24 * 60 {
+            return Err("pause après erreur d'exécution: 0 (reprise manuelle) à 1440 minutes".into());
         }
         if self.pause_after_exec_errors > 100 {
             return Err("pause après erreurs d'exécution: 0 (désactivée) à 100".into());
@@ -367,6 +373,14 @@ pub struct ObjectivesView {
     pub currency: String,
     /// (loss of the day, limit) when a maximum daily loss amount is set.
     pub daily_loss: Option<(f64, f64)>,
+    /// Realized (closed) result of the accounting day, net and gross.
+    pub realized_net: f64,
+    pub realized_gross: f64,
+    /// Floating (unrealized) result of the open positions — NOT part of the targets.
+    pub floating: f64,
+    /// Costs of the day: commissions, swaps, fees (broker, negative = cost) and the
+    /// estimated spread / measured slippage (positive = cost).
+    pub costs: Value,
     pub blocks_entries: bool,
     pub block_reasons: Vec<String>,
     pub exec_errors: u32,
@@ -458,7 +472,7 @@ impl Engine {
         let now = now_ms();
         let mut p: Persisted = self.store.kv_get("profiles_state").await.ok().flatten().unwrap_or_default();
         if p.ui_prefs.is_null() {
-            p.ui_prefs = json!({ "theme": "obsidian" });
+            p.ui_prefs = json!({ "theme": "aurora" });
         }
         for b in builtin_profiles(now) {
             p.profiles.entry(b.name.clone()).or_insert(b);
@@ -593,8 +607,15 @@ impl Engine {
     /// Why the objectives block new entries now (None = they do not).
     pub(crate) fn objectives_block(&self) -> Option<String> {
         let o = &self.profiles.p.objectives;
-        if let Some((_, why)) = &self.profiles.p.exec_pause {
-            return Some(format!("entrées suspendues après erreurs d'exécution ({why}): reprise manuelle requise"));
+        if let Some((since, why)) = &self.profiles.p.exec_pause {
+            let m = o.exec_error_pause_minutes as i64;
+            if m == 0 {
+                return Some(format!("entrées suspendues après erreurs d'exécution ({why}): reprise manuelle requise"));
+            }
+            let until = since + m * 60_000;
+            if now_ms() < until {
+                return Some(format!("entrées suspendues après erreurs d'exécution ({why}) jusqu'à {}", format_ts(until)));
+            }
         }
         if !o.enabled {
             return None;
@@ -617,6 +638,17 @@ impl Engine {
     /// After each account update: capture the week / month bases, send the objective
     /// alerts once per period, propose a closure (policy "close confirmed").
     pub(crate) async fn objectives_on_account(&mut self, a: &AccountSnapshot) {
+        // A timed execution-error pause ends by itself.
+        if let Some((since, why)) = self.profiles.p.exec_pause.clone() {
+            let m = self.profiles.p.objectives.exec_error_pause_minutes as i64;
+            if m > 0 && now_ms() >= since + m * 60_000 {
+                self.profiles.p.exec_pause = None;
+                self.profiles.p.exec_errors = 0;
+                self.persist_profiles().await;
+                self.audit("engine", "exec_pause_ended", json!({ "minutes": m, "reason": why })).await;
+                self.log("warn", "objectives", format!("fin de la pause de {m} min après erreurs d'exécution: entrées de nouveau possibles"));
+            }
+        }
         let Some(day) = self.accounting.as_ref().map(|x| x.day.clone()) else { return };
         let mut changed = false;
         // Base of a % target = balance / equity at the start of the first accounting day of
@@ -679,7 +711,8 @@ impl Engine {
         if limit > 0 && n >= limit && self.profiles.p.exec_pause.is_none() {
             let why = format!("{n} erreur(s) d'exécution de suite, dernière: {what}");
             self.profiles.p.exec_pause = Some((now_ms(), why.clone()));
-            self.alert("critical", "execution", format!("nouvelles entrées SUSPENDUES: {why} — reprise manuelle dans Objectifs"));
+            let m = self.profiles.p.objectives.exec_error_pause_minutes;
+            self.alert("critical", "execution", format!("nouvelles entrées SUSPENDUES: {why} — {}", if m == 0 { "reprise manuelle dans Objectifs".to_string() } else { format!("pause de {m} min (ou reprise manuelle dans Objectifs)") }));
             self.audit("engine", "exec_pause", json!({ "errors": n, "last": what })).await;
             self.studio_pause_all("erreurs d'exécution").await;
         }
@@ -865,8 +898,8 @@ impl Engine {
             return Err("préférences trop volumineuses".into());
         }
         if let Some(t) = obj.get("theme") {
-            if !matches!(t.as_str(), Some("obsidian" | "sombre" | "clair")) {
-                return Err("thème inconnu (obsidian, sombre, clair)".into());
+            if !matches!(t.as_str(), Some("aurora" | "obsidian")) {
+                return Err("thème inconnu (aurora, obsidian)".into());
             }
         }
         let before = self.profiles.p.ui_prefs.clone();
@@ -935,6 +968,10 @@ impl Engine {
             targets,
             currency: self.account.as_ref().map(|a| a.currency.clone()).unwrap_or_default(),
             daily_loss,
+            realized_net: day.map(|d| d.realized_net()).unwrap_or(0.0),
+            realized_gross: day.map(|d| d.realized_gross).unwrap_or(0.0),
+            floating: self.positions.iter().map(|p| p.floating()).sum(),
+            costs: day.map(|d| json!({ "commissions": d.commissions, "swaps": d.swaps, "fees": d.fees, "spread_estimated": d.spread_cost_est, "slippage": d.slippage_cost, "total": d.total_costs() })).unwrap_or(Value::Null),
             blocks_entries: !block_reasons.is_empty(),
             block_reasons,
             exec_errors: self.profiles.p.exec_errors,

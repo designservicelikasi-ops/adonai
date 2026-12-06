@@ -227,17 +227,35 @@ async fn quick_lab_v6_assistant_and_profiles_work_on_the_real_engine_and_survive
     assert!(a.contains("Aucune position"), "{a}");
     let a = must(&h, Command::Assistant { message: "pourquoi V6 attend ?".into() }).await;
     assert!(a.contains("dernier état"), "{a}");
-    must(&h, Command::Assistant { message: "fixe un objectif journalier de 25".into() }).await;
+    // The four example requests of the directive.
+    let a = must(&h, Command::Assistant { message: "Montre-moi pourquoi la V2 n'a pas pris de position.".into() }).await;
+    assert!(a.contains("n'est pas lancée"), "{a}");
+    must(&h, Command::Assistant { message: "Configure un objectif journalier de 5 unités de la devise du compte.".into() }).await;
     let v = h.snapshot();
     let act = v.assistant.pending.first().expect("a proposal, nothing applied yet").clone();
     assert!(!v.objectives.objectives.enabled);
     must(&h, Command::AssistantConfirm { action_id: act.action_id }).await;
     let v = h.snapshot();
-    assert!(v.objectives.objectives.enabled && v.objectives.objectives.daily.as_ref().unwrap().value == 25.0);
-    must(&h, Command::Assistant { message: "crée une stratégie qui achète quand la vitesse des ticks augmente et que le spread est faible".into() }).await;
+    assert!(v.objectives.objectives.enabled && v.objectives.objectives.daily.as_ref().unwrap().value == 5.0);
+    let a = must(&h, Command::Assistant { message: "Compare les résultats de V1 et V2 sur la dernière période testée.".into() }).await;
+    assert!(a.contains("Comparaison") && a.contains("V1") && a.contains("V2"), "{a}");
+    must(&h, Command::Assistant { message: "Crée une stratégie basée sur le momentum des ticks et teste-la sur les données disponibles.".into() }).await;
+    let act = h.snapshot().assistant.pending.first().unwrap().clone();
+    assert!(act.summary.contains("Quick Lab"), "{}", act.summary);
+    let done = must(&h, Command::AssistantConfirm { action_id: act.action_id }).await;
+    assert!(done.contains("Quick Lab lancé"), "{done}");
+    assert_eq!(h.snapshot().studio.definitions.iter().filter(|d| d.kind == "rules").count(), 1);
+    wait_for(&h, "assistant's Quick Lab finished", |v| !v.studio.quicklab_running && v.studio.quicklab.as_ref().is_some_and(|q| q["id"].as_str().is_some_and(|i| i.starts_with("custom_")) && !q["backtest"].is_null())).await;
+    // Modify a strategy (new version, proposed) and explain the risk limits.
+    must(&h, Command::Assistant { message: "modifie V2 : cible 12 points, stop 18 points".into() }).await;
     let act = h.snapshot().assistant.pending.first().unwrap().clone();
     must(&h, Command::AssistantConfirm { action_id: act.action_id }).await;
-    assert_eq!(h.snapshot().studio.definitions.iter().filter(|d| d.kind == "rules").count(), 1);
+    let v2 = h.snapshot().studio.definitions.iter().find(|d| d.id == aegis_tick::named::V2).unwrap().clone();
+    assert_eq!((v2.version, v2.params["exits"]["tp_min_points"].as_f64(), v2.params["exits"]["sl_min_points"].as_f64()), (2, Some(12.0), Some(18.0)));
+    let a = must(&h, Command::Assistant { message: "explique les limites de risque".into() }).await;
+    assert!(a.contains("ne garantit pas un plafond exact"), "{a}");
+    let a = must(&h, Command::Assistant { message: "que se passe-t-il sur le marché ?".into() }).await;
+    assert!(a.contains("pts/s"), "{a}");
     // The assistant can never obtain an autonomy grant: a DEMO launch from MONITOR is refused.
     must(&h, Command::Assistant { message: format!("lance V2 en démo sur {SIM_SYMBOL}") }).await;
     let act = h.snapshot().assistant.pending.first().unwrap().clone();
@@ -263,6 +281,7 @@ async fn quick_lab_v6_assistant_and_profiles_work_on_the_real_engine_and_survive
     let cmp: serde_json::Value = serde_json::from_str(&must(&h, Command::ProfileCompare { a: "Mon réglage".into(), b: "Mon réglage (importé)".into() }).await).unwrap();
     assert!(cmp["differences"].as_array().unwrap().is_empty());
     assert!(h.command(Command::ProfileDelete { name: "Équilibré (démo)".into() }).await.is_err(), "built-in profiles stay");
+    assert_eq!(h.snapshot().profiles.ui_prefs["theme"], "aurora", "AURORA is the main theme");
     must(&h, Command::SetUiPrefs { prefs: json!({ "theme": "obsidian" }) }).await;
     assert!(h.command(Command::SetUiPrefs { prefs: json!({ "theme": "rose" }) }).await.is_err());
 
