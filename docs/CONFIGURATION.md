@@ -31,6 +31,11 @@ Les paramètres des stratégies se modifient de la même façon (page *Stratégi
 | `[ops]` | sans surveillance | `heartbeat_file`, `backup_interval_hours`, `backup_keep`, `alert_webhook_url`, `telegram_chat_id`, `telegram_token_env`, `disconnect_alert_s` |
 | `[safety]` | réel | `live_trading_enabled` (faux par défaut) |
 | `[retention]` | purge | `candle_days`, `snapshot_days` |
+| `[studio]` (4.0) | Strategy Studio | `no_stop_emergency_multiple` (défaut 4, de 1,5 à 20) : stop d'urgence du Risk Guardian, en multiple de la distance de stop, pour une stratégie « sans stop individuel » (D46) |
+
+Objectifs (jour / semaine / mois, heure de reset, fuseau), profils et thème ne sont pas dans ce
+fichier : ils se règlent dans l'application et sont conservés par le moteur
+(`docs/STRATEGY_STUDIO.md`).
 
 ## Configuration de risque
 

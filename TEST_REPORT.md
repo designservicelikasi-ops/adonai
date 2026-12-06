@@ -1,9 +1,55 @@
-# Rapport de tests — AEGIS 3.0.2
+# Rapport de tests — AEGIS 4.0.0
 
-Date : 2026-12-02 (3.0.0), 2026-12-03 (3.0.1, puis 3.0.2 le soir). Machine de développement : macOS 27 (Darwin 27.2), Apple Silicon (arm64),
-Rust 1.100, Node 22. Seuls les résultats **observés** figurent ici ; ce qui n'a pas pu être
-exécuté est marqué **NON VÉRIFIÉ** avec la raison. Historique : 223 tests (0.2.0), 306 (0.3.0),
-348 (3.0.0), 349 (3.0.1 : test du gardien de protection ajouté), **358** (3.0.2 : 9 tests ajoutés — historique, fichier .set, solde minimal, reprise de session).
+Date : 2026-12-06 (4.0.0) ; 3.0.x : 2026-12-02 et 2026-12-03 (sections A à F ci-dessous).
+Machine de développement : macOS 27 (Darwin 27.2), Apple Silicon (arm64), Rust 1.100, Node 22.
+Seuls les résultats **observés** figurent ici ; ce qui n'a pas pu être exécuté est marqué
+**NON VÉRIFIÉ** avec la raison. Historique : 223 tests (0.2.0), 306 (0.3.0), 348 (3.0.0),
+349 (3.0.1), 358 (3.0.2), **382** (4.0.0).
+
+## 4.0.0 — résultats (2026-12-06)
+
+### Tests automatisés
+
+`./scripts/test.sh` : **382 réussis, 0 échoué** (macOS, version 4.0.0). 24 tests ajoutés :
+
+| Où | Ce qui est vérifié |
+|---|---|
+| `aegis-tick` (`indic`, `named`, `rules`, `nl`) | EMA / RSI Wilder / ATR / régime ; V1 à V6 construites et validées, V2 exige N observations confirmées par symbole, V6 choisit selon le régime et explique choix et rejets ; règles : persistance, ET / OU, miroir, mesures indisponibles, validation et contrôle de logique ; phrase → règles (compris, hypothèses, non compris) ; `cargo test -p aegis-tick` : 42 réussis |
+| `aegis-risk` | heure de reset et fuseau, totaux hebdomadaires, objectif hebdomadaire ; lancement manuel : seuil de probabilité informatif sauf demande ; `cargo test -p aegis-risk` : 74 réussis |
+| `aegis-core` (`profiles`, `studio`, `assistant`) | objectifs en montant et en %, brut et net ; validation et différences de profils ; profils fournis valides et séparés démo / réel ; perte du jour avec le flottant ; identifiants et variantes des stratégies ; nombres et stratégies reconnus par l'assistant |
+| **bout en bout** `a_research_strategy_launched_by_hand_trades_in_demo_and_every_state_is_explained` | moteur réel + protocole réel + simulateur : stratégie personnelle au stade Recherche lancée à la main en DÉMO depuis MONITOR (autorisation créée par le lancement) et en FORWARD ; RISK BLOCKED (jour non autorisé) puis, jour autorisé, **ordre réel au simulateur** ; contrôle `lancement_manuel` ; seuil de probabilité informatif ; positions simulées du forward ; objectif atteint → entrées bloquées ; arrêt du lancement → autorisation révoquée |
+| **bout en bout** `quick_lab_v6_assistant_and_profiles_work_on_the_real_engine_and_survive_a_restart` | V6 en forward avec diagnostics ; Quick Lab sur ticks synthétiques ; assistant (4 phrases de la directive, modification de V2 cible 12 / stop 18, risque, marché) ; profils appliquer / restaurer / importer / comparer ; thème AURORA par défaut puis OBSIDIAN ; versions, retour, export / import, duplication ; **tout retrouvé après redémarrage** |
+| `tests/architecture.rs` | `grant_autonomy` n'est appelé que dans `command.rs` (l'assistant ne peut pas créer d'autorisation) |
+
+Deux défauts trouvés par ces tests et corrigés avant la version : décision d'une stratégie
+personnelle refusée par la clé étrangère `decisions → strategies` ; historique des WAIT figé
+après le premier. Les deux tests de bout en bout ont réussi 3 fois de suite.
+
+### Desktop
+
+- `npm run build` (`tsc --noEmit` strict + `vite build`) : réussi, sans erreur ni
+  avertissement de typage. `cargo check` de `desktop/src-tauri` (version 4.0.0) : réussi.
+- **Rendu vérifié dans Chrome sans fenêtre** (mode aperçu `VITE_AEGIS_PREVIEW=1`) avec les
+  **vraies réponses** d'un moteur 4.0 isolé (copie de la configuration, ports 17878/17879,
+  simulateur) sur lequel V6 et V2 étaient lancées en FORWARD, une stratégie personnelle
+  enregistrée et testée au Quick Lab, des objectifs enregistrés, deux messages envoyés à
+  l'assistant et un profil créé : Dashboard (dont objectif du jour, perte maximale, stratégies
+  lancées, dernier signal), Strategies, Strategy Builder, Quick Lab, Signal IA, Adaptive
+  Engine, AI Assistant (proposition en attente avec Confirmer / Annuler), Daily Objectives,
+  Profils & historique, Apparence — thème AURORA, et Dashboard / Signal IA / Apparence en
+  OBSIDIAN. Bandeau de mode affiché : SIMULATEUR · SIMULATION · EXÉCUTION SUSPENDUE (mode
+  MONITOR) · objectif du jour 0,00 / 5,00 USD.
+- **Défaut trouvé par ce rendu et corrigé** : la page AI Assistant restait vide (« c2 is not a
+  function ») : un effet React renvoyait la promesse que `scrollIntoView` rend dans les Chrome
+  récents. Corrigé, page re-rendue correctement.
+
+### NON VÉRIFIÉ (4.0)
+
+- Fenêtre native Tauri 4.0 non ouverte ; clics dans l'interface non faits (commandes
+  vérifiées par les tests du moteur et par appels directs à l'API).
+- Aucune stratégie V1–V6 ni personnelle sur un vrai terminal MT5 ; aucun lancement RÉEL
+  (jamais de compte réel).
+- CI GitHub de la 4.0 : voir § CI ci-dessous une fois la version poussée.
 
 ## A. Tests automatisés (3.0)
 

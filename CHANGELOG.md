@@ -1,5 +1,53 @@
 # Historique des versions
 
+## 4.0.0 — 2026-12-06 (version finale : Strategy Studio, objectifs, profils, assistant, thèmes)
+
+Guide : `docs/STRATEGY_STUDIO.md`. Décisions : D43 à D47.
+
+- **Six stratégies nommées** (`aegis-tick/named.rs`) : V1 BASE, V2 TICK MOMENTUM (ticks
+  seulement, confirmation sur N observations), V3 PULLBACK, V4 RANGE, V5 TREND, V6 ADAPTIVE
+  (choisit une stratégie selon le régime des bougies, la qualité des ticks, le spread et les
+  résultats récents réels ; explique choix et rejets ; changements journalisés et audités).
+  Indicateurs des bougies M1 clôturées dans `indic.rs`.
+- **Stratégies personnelles** (`rules.rs`) : conditions sur un catalogue de mesures (ticks,
+  bougies, contexte), persistance, ET / OU, miroir achat / vente, sorties, option « sans stop
+  individuel » (RISQUE ÉLEVÉ, stop d'urgence du Risk Guardian conservé) ; validation et contrôle
+  de logique. **Phrase française → règles proposées** (`nl.rs`), hypothèses et parties non
+  comprises signalées.
+- **Strategy Studio** (`aegis-core/studio.rs`) : définitions versionnées, variantes,
+  duplication, archivage, retour à une version, export / import JSON ; **Quick Lab**
+  (validation, logique, signaux sur les ticks actuels, test rapide sur les ticks archivés) ;
+  **lancements manuels** FORWARD (positions simulées) / DÉMO / RÉEL (phrase + durée), pause,
+  arrêt ; un lancement manuel n'est plus bloqué au stade Recherche (D43), seuil de probabilité
+  informatif sauf demande ; états de signal BUY / SELL / WAIT / NO TRADE / DATA INVALID /
+  RISK BLOCKED expliqués.
+- **Objectifs** (`profiles.rs`) : jour / semaine / mois, montant ou %, base solde / fonds
+  propres, heure de reset et fuseau (`DayStats`), coûts inclus ou non, politiques notification /
+  arrêt des entrées / fermeture proposée à confirmer, perte journalière maximale en montant,
+  pause (temporisée ou manuelle) après N erreurs d'exécution ; réalisé, flottant et coûts
+  séparés ; remplace l'objectif de la configuration de risque quand il est actif (D44).
+- **Profils** Prudent / Équilibré (DÉMO et RÉEL) / Expérimental (DÉMO), personnels ; séparation
+  démo / réel ; sauvegarde avant application ; historique qui / quoi / quand / avant → après et
+  restauration ; comparaison, export / import.
+- **AI Assistant** (`assistant.rs`) : intentions en français sur l'état réel (positions,
+  pourquoi une stratégie attend, comparaison, dernier signal, marché, risque, objectifs,
+  erreurs MT5, statistiques) ; propositions (créer / modifier / tester une stratégie, objectif,
+  lancer, suspendre, arrêter) appliquées seulement après confirmation ; jamais de lancement
+  RÉEL ni d'autorisation (D45).
+- **Desktop** : thèmes **AEGIS AURORA** (principal) et **OBSIDIAN**, conservés par le moteur
+  (`set_ui_prefs`) ; **bandeau de mode** permanent (compte, activité, exécution, objectif du
+  jour) ; navigation selon les 20 pages de la directive (anciennes pages en onglets, anciens
+  liens redirigés) ; nouvelles pages Strategies, Strategy Builder, Quick Lab, Signal IA,
+  Adaptive Engine, AI Assistant, Daily Objectives, Profils & historique, Apparence ; Dashboard :
+  broker, marge utilisée, réalisé net, objectif du jour, perte maximale, stratégies lancées,
+  dernier signal.
+- **API** : 27 commandes nouvelles (`docs/STRATEGY_STUDIO.md` § 10) ; vues `studio`,
+  `assistant`, `objectives`, `profiles` ; `objectives` et `ui_prefs` dans `/api/v1/summary`.
+- Défauts trouvés par les nouveaux tests de bout en bout et corrigés : décision d'une stratégie
+  personnelle refusée par la clé étrangère `decisions → strategies` ; historique des WAIT figé
+  après le premier ; page AI Assistant vide dans Chrome récent (un effet React renvoyait la
+  promesse de `scrollIntoView`).
+
 ## 3.0.2 — 2026-12-03 (corrections de l'essai MT5 DÉMO sur Mac)
 
 Issues du premier essai sur un vrai terminal MetaTrader 5 (compte démo, Mac, MT5 sous Wine ;

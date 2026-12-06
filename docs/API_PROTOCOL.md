@@ -58,6 +58,9 @@ commandes sans paramètre). Réponse `200 {"ok":true,"message":…}` ou `409 {"o
 | `backup`, `verify_audit` | — | |
 | `shutdown` | — | **403** : réservé au gestionnaire de service |
 
+Commandes 4.0 (Strategy Studio, Quick Lab, lancements, assistant, objectifs, profils, thème) et
+vues `studio`, `assistant`, `objectives`, `profiles` : `docs/STRATEGY_STUDIO.md` § 10.
+
 Routes historiques conservées : `POST /api/v1/mode`, `/api/v1/kill`, `/api/v1/kill/reset`.
 
 ## Exemple (curl, en épinglant l'empreinte)

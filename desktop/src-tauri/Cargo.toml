@@ -1,6 +1,6 @@
 [package]
 name = "aegis-desktop"
-version = "3.0.2"
+version = "4.0.0"
 description = "AEGIS Desktop — supervision and control of the AEGIS engine"
 authors = ["AEGIS"]
 edition = "2021"

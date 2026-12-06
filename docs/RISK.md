@@ -133,6 +133,23 @@ gestion des positions (SECURE au point mort + coûts, stop suiveur, rapprochemen
 sortie au temps ou au net réalisable) ne déplace jamais un stop dans le sens défavorable et
 respecte les distances minimales et le niveau de gel du broker.
 
+## Objectifs, profils et lancements manuels (4.0)
+
+- **Objectifs** jour / semaine / mois (montant ou %), heure de reset et fuseau, coûts inclus
+  ou non, politique quand un objectif est atteint (notification, arrêt des nouvelles entrées —
+  défaut —, ou fermeture proposée à confirmer), perte journalière maximale en montant (réalisé
+  + flottant), pause après N erreurs d'exécution consécutives. Contrôle « objectifs » dans
+  chaque décision. Voir [`STRATEGY_STUDIO.md`](STRATEGY_STUDIO.md) § 6 et D44.
+- **Profils** DÉMO / RÉEL séparés ; sauvegarde avant chaque application ; historique et
+  restauration (§ 7 du même guide).
+- **Lancement manuel** : jamais bloqué faute de statut Champion ; seuil de probabilité
+  informatif sauf demande ; toutes les autres limites s'appliquent (D43).
+- **Sans stop individuel** : stop d'urgence du Risk Guardian conservé chez le broker
+  (`studio.no_stop_emergency_multiple`, défaut 4) et volume calculé sur lui (D46).
+
+Une limite logicielle ne garantit pas un plafond exact de pertes : un gap, un glissement ou
+une déconnexion peut produire un résultat différent.
+
 ## Autorisation
 
 Quand tout passe, le moteur de risque émet une autorisation : identifiant, décision, instrument,

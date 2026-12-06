@@ -202,6 +202,9 @@ max_sweep_combinations = 400
 default_profile = "research_autonomy"  # sans autorisation : "observer" (aucune recherche automatique) ou "research_autonomy"
 live_default_hours = 8           # durée d'une autorisation LIVE donnée par set_mode (1..168 h)
 
+[studio]                         # Strategy Studio 4.0 (voir docs/STRATEGY_STUDIO.md)
+no_stop_emergency_multiple = 4.0 # stratégie « sans stop individuel » : stop d'urgence du Risk Guardian à ce multiple de la distance de stop (1,5..20)
+
 [retention]
 candle_days = 1095
 snapshot_days = 180

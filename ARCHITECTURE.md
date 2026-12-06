@@ -1,4 +1,4 @@
-# Architecture d'AEGIS (3.0)
+# Architecture d'AEGIS (4.0)
 
 ## Trois composants
 
@@ -71,8 +71,19 @@ boucle. Tables ajoutées : `experiences`, `news_items` (migration 0009).
 | `aegis-client` | client de l'API avec épinglage du certificat (utilisé par le desktop) |
 | `aegisd` | binaire du moteur : service, API Axum + TLS, surveillance système, outils en ligne de commande |
 
-Hors workspace : `desktop/` (Tauri 2 : `src/` React, 25 pages dans `src/pages/`, registre et
-navigation dans `src/App.tsx` ; `src-tauri/` Rust), `mt5/` (MQL5, connecteur 1.20),
+**Ajouts 4.0** : `aegis-tick` — `indic.rs` (EMA, RSI, ATR, régime des bougies M1),
+`named.rs` (V1 BASE à V6 ADAPTIVE), `rules.rs` (stratégies personnelles en règles : catalogue
+de mesures, persistance, miroir, validation et contrôle de logique), `nl.rs` (phrase française
+→ règles proposées) ; `aegis-risk` — `DayStats` avec heure de reset et fuseau, totaux
+hebdomadaires, `TradeProposal.manual_launch` ; `aegis-core` — `studio.rs` (définitions
+versionnées, lancements FORWARD / DÉMO / RÉEL, exécuteurs par stratégie et instrument, états de
+signal, positions simulées, Quick Lab), `profiles.rs` (objectifs, profils, historique,
+sauvegardes, préférences d'interface, bandeau de mode), `assistant.rs` (assistant à
+intentions, propositions à confirmer). Guide : `docs/STRATEGY_STUDIO.md`.
+
+Hors workspace : `desktop/` (Tauri 2 : `src/` React, pages dans `src/pages/` (4.0 :
+`src/pages/v4/`), registre et navigation dans `src/App.tsx`, thèmes AURORA / OBSIDIAN par
+variables CSS dans `src/styles.css` et `src/theme.ts` ; `src-tauri/` Rust), `mt5/` (MQL5, connecteur 1.20),
 `research/` (Python), `packaging/` (installation des services).
 
 Les dépendances interdites sont des erreurs de compilation : la stratégie ne voit ni le risque

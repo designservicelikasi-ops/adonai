@@ -1,7 +1,44 @@
-# Limites connues (3.0)
+# Limites connues (4.0)
 
 Cette liste est volontairement complète. Rien ici n'est caché ailleurs. Les limites propres à
 AEGIS 3.0 viennent d'abord ; celles de 0.3 qui restent valables suivent.
+
+## AEGIS 4.0 — non vérifié
+
+1. **V1 à V6 et les stratégies personnelles n'ont tourné que sur le simulateur** (tests de bout
+   en bout et moteur isolé) : aucune n'a été lancée sur un vrai terminal MT5, aucune
+   performance n'est connue. V6 n'a choisi qu'à partir de régimes de bougies synthétiques et
+   sans transaction fermée réelle (il le dit : « choix par régime et ordre de préférence »).
+2. **Lancement RÉEL** : la chaîne (phrase exacte, durée, autorisation LIVE, refus sans compte
+   réel) est testée par des tests unitaires et des refus ; **aucun lancement réel n'a eu lieu**
+   (consigne : jamais de compte réel).
+3. **Fenêtre native du desktop 4.0 non ouverte** : les pages ont été construites
+   (`npm run build`, typage strict) et rendues dans Chrome sans fenêtre (mode aperçu) avec les
+   vraies réponses d'un moteur isolé relié au simulateur, dans les deux thèmes. Les clics
+   (Confirmer, Lancer…, Appliquer, Restaurer) n'ont pas été faits dans l'interface : les
+   commandes qu'ils envoient sont vérifiées par les tests du moteur et par appels directs à
+   l'API.
+4. **Quick Lab, test historique** : sur une archive vide (moteur neuf) l'étape est signalée
+   « warning » (moins de 1 000 ticks) ; le rejeu lui-même est testé sur des ticks synthétiques.
+
+## AEGIS 4.0 — limites de conception
+
+- **L'assistant n'est pas un modèle de langage** : il reconnaît des intentions par mots-clés
+  (en français, accents et apostrophes tolérés). Une question hors de ses intentions reçoit la
+  liste de ce qu'il sait faire. Il ne lance jamais en RÉEL et ne crée pas d'autorisation.
+- **Phrase → règles** : seules les notions du catalogue sont comprises (vitesse, accélération,
+  spread, persistance, déséquilibre, volatilité, RSI, EMA…) ; le reste est signalé « non
+  compris » et ignoré. Les nombres absents sont remplacés par des hypothèses affichées.
+- **Déséquilibre des ticks** : compte des hausses et baisses de prix, pas des volumes
+  acheteurs / vendeurs (MT5 ne les fournit pas en Forex).
+- **Score interne** d'une stratégie : pas une probabilité, aucune calibration prétendue.
+- **Objectifs** : mesurés sur les transactions fermées connues du moteur ; une limite
+  logicielle ne garantit pas un plafond exact de pertes (gap, glissement, déconnexion). La
+  fermeture proposée ne concerne que les positions ouvertes par AEGIS.
+- **WAIT** n'est conservé dans l'historique qu'au plus toutes les 5 s par stratégie et
+  instrument (la dernière évaluation reste à jour) ; l'historique des signaux garde les plus
+  récents en mémoire.
+- **Thème** : un poste qui se connecte à un autre moteur prend la préférence de ce moteur.
 
 ## AEGIS 3.0 — non vérifié (à faire avant toute utilisation avec un broker)
 

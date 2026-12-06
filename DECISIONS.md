@@ -249,3 +249,41 @@ Le jeton d'un bot Telegram donne le contrôle du bot : il n'est jamais écrit da
 moment de l'envoi et n'affiche jamais l'URL (qui le contient) dans une erreur. Telegram reçoit
 les mêmes alertes que le webhook (critiques et avertissements), en texte brut. L'envoi se fait
 hors de la boucle du moteur : une panne de Telegram ne ralentit rien.
+
+## D43 — Un lancement manuel n'est jamais bloqué faute de statut Champion (4.0)
+Jusqu'en 3.0.2, une stratégie au stade « Recherche » ne pouvait pas envoyer d'ordre. La
+directive de la version finale demande que l'utilisateur puisse lancer à la main n'importe
+quelle stratégie (V1–V6, personnelle, variante) en forward, en démo ou en réel. Le contrôle de
+stade est remplacé, pour un lancement manuel, par le contrôle « lancement_manuel » ; le seuil
+de probabilité et l'espérance nette deviennent informatifs, sauf si l'utilisateur coche
+« exiger le seuil de probabilité ». Tout le reste s'applique : Risk Guardian, limites, jours et
+sessions, objectifs, arrêt d'urgence, autorisation de l'Autonomy Commander (DÉMO : compte de
+démonstration ; RÉEL : configuration, compte réel, phrase, durée). Le pipeline automatique
+(fusion des stratégies tick) garde ses exigences de preuve.
+
+## D44 — Un seul objectif à la fois
+Les Objectifs (jour, semaine, mois, heure de reset, fuseau) remplacent l'objectif de la
+configuration de risque : enregistrer des objectifs actifs désactive ce dernier, pour qu'il
+n'y ait jamais deux mesures différentes de « l'objectif du jour ». Un objectif se mesure sur les
+transactions fermées ; il n'agrandit jamais une position ; la fermeture proposée attend la
+confirmation de l'utilisateur.
+
+## D45 — L'assistant n'obtient jamais d'autorisation
+L'assistant prépare des propositions que l'utilisateur confirme. Il ne lance jamais en RÉEL et
+ne peut pas créer d'autorisation d'exécution : `grant_autonomy` n'est appelé que dans le
+gestionnaire de commande `LaunchStrategy` (règle vérifiée par `tests/architecture.rs`) ;
+l'assistant appelle directement le lancement sans passer par lui, et un lancement DÉMO proposé
+par l'assistant échoue donc sans autorisation DÉMO déjà active.
+
+## D46 — « Sans stop individuel » garde le stop d'urgence du Risk Guardian
+Une stratégie peut être configurée sans stop-loss individuel (RISQUE ÉLEVÉ, signalé). Pour que
+le risque par transaction reste borné, le Risk Guardian pose quand même un stop d'urgence chez
+le broker à `studio.no_stop_emergency_multiple` (défaut 4, de 1,5 à 20) fois la distance de
+stop de la stratégie, et calcule le volume sur ce stop. Une position sans aucun stop chez le
+broker resterait le pire état possible (D37).
+
+## D47 — Thème choisi par l'utilisateur, conservé par le moteur
+AEGIS AURORA (blanc cassé, or, graphite) est le thème principal ; OBSIDIAN (noir et or) le
+secondaire. La préférence est enregistrée par le moteur (`set_ui_prefs`) pour que toutes les
+fenêtres et tous les postes connectés au même moteur l'affichent ; une copie locale évite
+seulement un flash au démarrage.

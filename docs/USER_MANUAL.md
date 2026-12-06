@@ -5,7 +5,8 @@
 - Le moteur **démarre toujours en MONITOR** : il observe, calcule et explique, il n'envoie
   aucun ordre.
 - Rien n'est exécuté sans le moteur de risque, et chaque décision s'explique (page *Décisions*).
-- AEGIS ne promet aucun gain. L'objectif quotidien est poursuivi, jamais forcé.
+- AEGIS ne promet aucun gain. Un objectif (jour, semaine, mois) est une cible : il peut
+  arrêter les entrées, jamais en créer ni agrandir une position.
 - Commencez **toujours** par le simulateur, puis un compte de démonstration.
 
 ## 2. Installer et lancer
@@ -33,19 +34,32 @@ passe à « MT5 connecté » avec le serveur, le compte, son type (DEMO/REAL) et
 **Commission** : MT5 ne la communique pas. Saisissez-la (*Risque & configuration → Coûts*),
 sinon les coûts estimés seront faux.
 
-## 4. Les pages
+## 4. Les pages (4.0)
 
-| Page | Contenu |
+La barre latérale regroupe les 20 pages de la version finale ; les pages des versions
+précédentes restent disponibles en onglets (aucune fonction n'a disparu). Alt + chiffre ouvre
+une section ; ⌘K / Ctrl+K cherche une page. Sous la barre du haut, le **bandeau de mode**
+rappelle en permanence le compte (AUCUN COMPTE / SIMULATEUR / COMPTE DÉMO / COMPTE RÉEL),
+l'activité (ANALYSE / SIMULATION / EXÉCUTION), l'état de l'exécution et l'objectif du jour.
+
+| Section | Onglets |
 |---|---|
-| **Tableau de bord** | objectif quotidien (réalisé brut ou net, restant, progression), journée (profit brut, perte brute, net, commissions, spread, slippage, swap, frais), compte (équité, flottant, drawdown, perte du jour), marchés (prix, spread, volatilité, régime, **P(BUY)**, **P(SELL)**, décision BUY/SELL/WAIT et sa raison), graphique, positions avec la décision de gestion, stratégies, actualités, Shadow |
-| **Performance** | aujourd'hui, 7 jours, 30 jours, historique : brut, net, win rate, profit factor, espérance, moyennes, coût moyen, part des coûts, efficacité des sorties ; courbe cumulée et drawdown ; Sharpe journalier ; par heure, jour, semaine, mois, stratégie, instrument, heure d'ouverture, régime ; dégradations détectées |
-| **Positions & ordres** | positions (clôture, SL/TP), ordres en attente, ordres, commandes, **journal** (décision → probabilité → coûts estimés → résultat réel, MFE/MAE) |
-| **Décisions** | chaque signal : contrôles OK/échec, coûts, net si TP/SL, probabilité et sa source, espérance nette |
-| **Stratégies** | 9 stratégies, règles, paramètres (JSON validé), stades, preuves, backtests (complet, segments, walk-forward) |
-| **Probabilités & Shadow** | modèles P(TP avant SL) par instrument : Brier, log loss, ECE, diagrammes de fiabilité, entraînement, retour arrière ; calibration réelle ; Shadow : champions et challengers, étapes, opportunités manquées, entrées/sorties prématurées, promotion |
-| **Actualités** | recommandation par instrument (autorisé / prudent / suspendu), annonces des 48 h |
-| **Risque & configuration** | modes, réinitialisation de l'arrêt d'urgence, toute la configuration de risque (objectif, seuils, limites, volume, coûts, gestion des positions, horaires) |
-| **Système** | santé des modules, CPU/RAM du serveur, liaison MT5, alertes, base et sauvegardes, journal, audit |
+| **Dashboard** | vue d'ensemble : prix, spread, net et pertes du jour, positions, signaux tick, Fast Learning, Risk Guardian, état de l'IA, actualités, compte (broker, solde, équité, marge, flottant, réalisé net), **objectif du jour, perte maximale, stratégies lancées, dernier signal** ; synthèse 0.3 |
+| **Market Overview** | graphique et compte ; régimes multi-unités ; scanner d'opportunités |
+| **Tick Analysis** | ticks et microstructure ; décision tick (fusion) ; Tick Data Lab (archive) |
+| **Strategy Studio** | **Strategies** (V1–V6 et stratégies personnelles, versions, lancement) ; **Strategy Builder** ; **Quick Lab** ; **Signal IA** ; **Adaptive Engine** (V6) ; stratégies tick de recherche ; stratégies bougies |
+| **AI Assistant** | conversation, propositions à confirmer |
+| **Positions & Orders** | positions et ordres ; Exit Intelligence ; Position Intelligence ; Micro-Profit ; **MT5 Connection** |
+| **Risk Guardian** | Risk Guardian ; **Daily Objectives** ; **Profils & historique** ; limites et modes ; Autonomy Commander ; exposition ; Recovery & Hedge |
+| **Research Center** | Fast Learning ; recherche de paramètres ; cerveau micro-profits ; probabilités et Shadow ; journal des décisions |
+| **Backtesting** | backtest tick ; backtest bougies |
+| **News Intelligence** | veille financière ; calendrier |
+| **Trade History** | performance et journal ; audit |
+| **Logs & System** | journaux et santé ; **Notifications** ; sécurité |
+| **Settings** | connexion au moteur ; **Apparence** (thèmes AEGIS AURORA / OBSIDIAN) ; raccourcis |
+
+Le détail de Strategy Studio, des objectifs, des profils et de l'assistant est dans
+[`STRATEGY_STUDIO.md`](STRATEGY_STUDIO.md).
 
 ## 5. Comprendre une décision
 
@@ -59,7 +73,15 @@ et c'est normal.
 avec une cible de 0,5 ATR et un stop de 1 ATR touche la cible d'abord. Ce n'est pas la
 probabilité que le prix monte.
 
-## 6. Faire trader une stratégie en démonstration
+## 6. Lancer une stratégie à la main (4.0)
+
+*Strategy Studio → Strategies* → « Lancer… » : FORWARD (simulation, aucun ordre), DÉMO
+(compte de démonstration ; le dialogue crée l'autorisation DÉMO) ou RÉEL (conditions du § 7).
+Un lancement manuel **n'exige ni statut Champion ni validation préalable** ; les limites, le
+Risk Guardian et l'arrêt d'urgence s'appliquent toujours. Suivi, suspension et arrêt :
+*Strategy Studio → Signal IA*. Voir [`STRATEGY_STUDIO.md`](STRATEGY_STUDIO.md) § 4.
+
+## 6 bis. Faire trader le pipeline automatique en démonstration (0.3)
 
 1. Laisser le connecteur collecter l'historique (ou importer un CSV).
 2. *Probabilités* : entraîner le modèle sur l'instrument et l'unité de temps (données broker).
@@ -74,7 +96,8 @@ probabilité que le prix monte.
 
 Désactivé par défaut. Toutes ces conditions sont requises : `safety.live_trading_enabled =
 true` dans la configuration du serveur ; un vrai terminal sur un compte **réel** ;
-`InpAllowRealAccount = true` dans le connecteur ; une stratégie « Approuvée réel » ; arrêt
+`InpAllowRealAccount = true` dans le connecteur ; une stratégie « Approuvée réel » (pipeline
+automatique) ou un lancement manuel RÉEL avec une durée (4.0) ; arrêt
 d'urgence inactif ; saisie exacte de `<numéro de compte> J'ACCEPTE LE RISQUE REEL`. Abandonné
 à la moindre déconnexion, jamais restauré. **Argent réel : vous pouvez perdre.** Non testé.
 

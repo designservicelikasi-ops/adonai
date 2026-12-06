@@ -1,15 +1,15 @@
 # AEGIS — Adaptive Engine for Intelligent Strategies
 
-Plateforme de trading automatisé et de gestion du risque pour MetaTrader 5, **tick-first**
-depuis la version 3.0 (chaque tick est analysé, aucune décision n'attend la clôture d'une
+Plateforme de trading automatisé et de gestion du risque pour MetaTrader 5 (version **4.0**),
+**tick-first** depuis la version 3.0 (chaque tick est analysé, aucune décision n'attend la clôture d'une
 bougie), orientée **micro-gains à espérance nette positive** : beaucoup de petites transactions, chacune validée
 indépendamment par sa probabilité calibrée d'atteindre la cible avant le stop, ses coûts réels
 et les limites de risque — ou pas de transaction du tout.
 
-> AEGIS ne promet aucune rentabilité. Aucune stratégie (bougies ou tick) ni aucun modèle livré
-> n'a encore été validé sur des données de marché réelles, et le connecteur 1.30 n'a pas encore
-> tourné dans un vrai terminal. Le trading réel (LIVE AUTO) est désactivé par
-> défaut. État détaillé : [`PROJECT_STATUS.md`](PROJECT_STATUS.md).
+> AEGIS ne promet aucune rentabilité. Aucune stratégie (bougies, tick, V1 à V6) ni aucun modèle
+> livré n'a encore été validé sur des données de marché réelles ; le connecteur a tourné sur un
+> compte démo (Mac / Wine) mais aucun ordre réel n'a encore été passé. Le trading réel est
+> désactivé par défaut. État détaillé : [`PROJECT_STATUS.md`](PROJECT_STATUS.md).
 
 ## Composants
 
@@ -17,7 +17,8 @@ et les limites de risque — ou pas de transaction du tout.
 |---|---|---|
 | **AEGIS ENGINE** | serveur Rust autonome (`aegisd` 3.0) : **pipeline tick-first** (séquencement, 8 fenêtres de 100 ms à 10 s, 10 stratégies tick, fusion avec le contexte M1-H1, les actualités et les coûts, Exit Intelligence), **Fast Learning** incrémental (champion/challengers, dérive), **Tick Data Lab** (archive compressée vérifiée), **News Intelligence** (14 sources réelles, chocs, réactions du marché), backtest tick ; et tout 0.3 : stratégies bougies, Probability Engine, Risk Guardian, Autonomy Commander, exécution idempotente, journal, alertes, API TLS, service Windows/systemd | `crates/` |
 | **AEGIS CONNECTOR** | Expert Advisor MQL5 1.30 (protocole 1.3) : tous les ticks par `CopyTicks`, numérotés, récupération par `CopyTicksRange`, exécution authentifiée | `mt5/` |
-| **AEGIS DESKTOP** | application Tauri 2 (React/TypeScript), blanc et or, **13 sections**, recherche globale, raccourcis ; locale ou vers un VPS | `desktop/` |
+| **STRATEGY STUDIO (4.0)** | six stratégies nommées **V1 BASE, V2 TICK MOMENTUM, V3 PULLBACK, V4 RANGE, V5 TREND, V6 ADAPTIVE**, stratégies personnelles en règles (Strategy Builder, phrase française → règles), versions, **Quick Lab**, lancements manuels FORWARD / DÉMO / RÉEL, états BUY / SELL / WAIT / NO TRADE / DATA INVALID / RISK BLOCKED ; **objectifs** jour / semaine / mois, **profils** et historique restaurable ; **AI Assistant** à propositions confirmées | `crates/aegis-core`, `crates/aegis-tick` |
+| **AEGIS DESKTOP** | application Tauri 2 (React/TypeScript), thèmes **AEGIS AURORA** (blanc cassé, or, graphite) et **OBSIDIAN** (noir et or), 20 pages en 13 sections, bandeau de mode permanent, recherche globale, raccourcis ; locale ou vers un VPS | `desktop/` |
 
 ## Démarrage rapide (sans MetaTrader : simulateur de test)
 
@@ -27,7 +28,7 @@ et les limites de risque — ou pas de transaction du tout.
 ```
 
 Section *Settings* → *Connexion au moteur* → « Démarrer le moteur local … avec le simulateur de test ». L'application
-s'ouvre ensuite sur le *Command Center*. Tout ce que
+s'ouvre ensuite sur le *Dashboard*. Tout ce que
 produit le simulateur est fictif et signalé comme tel.
 
 Moteur seul : `./scripts/run-daemon.sh [--simulator]`, puis `aegisd pairing` pour connecter
@@ -37,7 +38,7 @@ le desktop.
 
 | Pour… | Lire |
 |---|---|
-| Utiliser l'application | [`docs/USER_MANUAL.md`](docs/USER_MANUAL.md), [`docs/TRADING_MODES.md`](docs/TRADING_MODES.md) |
+| Utiliser l'application | [`docs/USER_MANUAL.md`](docs/USER_MANUAL.md), [`docs/STRATEGY_STUDIO.md`](docs/STRATEGY_STUDIO.md) (4.0 : V1–V6, Builder, Quick Lab, lancements, objectifs, profils, assistant), [`docs/TRADING_MODES.md`](docs/TRADING_MODES.md) |
 | AEGIS 3.0 | [`docs/INSTALLATION_GUIDE.md`](docs/INSTALLATION_GUIDE.md), [`docs/MT5_GUIDE.md`](docs/MT5_GUIDE.md), [`docs/NEWS_SETUP.md`](docs/NEWS_SETUP.md), [`docs/LEARNING_GUIDE.md`](docs/LEARNING_GUIDE.md), [`docs/BACKTEST_GUIDE.md`](docs/BACKTEST_GUIDE.md) |
 | Installer | [`docs/INSTALLATION_WINDOWS.md`](docs/INSTALLATION_WINDOWS.md), [`docs/INSTALLATION_LINUX.md`](docs/INSTALLATION_LINUX.md), [`docs/VPS_DEPLOYMENT.md`](docs/VPS_DEPLOYMENT.md), [`docs/MT5_CONNECTOR.md`](docs/MT5_CONNECTOR.md) |
 | Configurer | [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md), [`docs/RISK.md`](docs/RISK.md), `config/aegis.example.toml` |
@@ -56,6 +57,9 @@ le desktop.
   démonstration ; LIVE exige d'être autorisé dans la configuration, un compte réel, une durée
   et une phrase de confirmation avec le numéro du compte, et n'est jamais restauré après un
   redémarrage.
+- **Le lancement manuel appartient à l'utilisateur** (4.0) : il n'exige ni statut Champion ni
+  validation préalable, mais passe toujours par le Risk Guardian, les limites, les objectifs et
+  l'arrêt d'urgence. Une stratégie sans stop individuel garde le stop d'urgence du Risk Guardian.
 - **Jamais de martingale.** Le Risk Guardian peut refuser ou réduire une entrée, jamais
   l'agrandir ; une seconde position (re-entry, couverture) passe les mêmes contrôles.
 - **Une probabilité non validée n'existe pas.** Pas de probabilité calibrée hors échantillon

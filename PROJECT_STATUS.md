@@ -1,85 +1,28 @@
 # AEGIS — État du projet et rapport de livraison
 
-## ⏸ ARRÊT EN COURS — directive « AEGIS VERSION FINALE » (note du 2026-12-06)
+## 4.0.0 — directive « AEGIS VERSION FINALE » (2026-12-06)
 
-Arrêt demandé par l'utilisateur en plein travail. Moteur terminé et testé (commit local, non poussé). Ne pas pousser, ne pas publier avant
-d'avoir terminé le desktop et les docs.
+**Terminé et testé sur le Mac** : moteur (V1–V6, stratégies personnelles, Strategy Studio,
+Quick Lab, lancements manuels FORWARD / DÉMO / RÉEL, états de signal, objectifs, profils,
+historique, assistant, préférences d'interface) et desktop (thèmes AURORA / OBSIDIAN, bandeau
+de mode, 20 pages, nouvelles pages v4). Guide : `docs/STRATEGY_STUDIO.md` ; décisions D43–D47 ;
+limites : `KNOWN_LIMITATIONS.md` § 4.0 ; résultats : `TEST_REPORT.md` § 4.0.0.
 
-**Audit fait** (ce qui existait déjà en 3.0.2 et ce qui manquait) : manquaient V1–V6
-nommées, Strategy Builder, Quick Lab, assistant, objectifs hebdo / fuseau / heure de
-reset, profils, thème OBSIDIAN, états de signal complets ; et le blocage des ordres au
-stade « Recherche » contredisait la directive (lancement manuel jamais bloqué faute de
-statut Champion).
+- `./scripts/test.sh` : **382 réussis, 0 échec** (version 4.0.0).
+- `npm run build` (typage strict + vite) réussi ; `cargo check` de `desktop/src-tauri` réussi.
+- Rendu des nouvelles pages vérifié dans Chrome sans fenêtre avec les vraies réponses d'un
+  moteur isolé (simulateur), dans les deux thèmes ; un défaut trouvé (page AI Assistant vide)
+  et corrigé.
+- Commits : `2b4aa4c` (moteur), `58e2693` (thème, pause temporisée, assistant), `e04de38`
+  (desktop), puis docs et version 4.0.0.
 
-**Fait et testé** :
-- `crates/aegis-tick` : `indic.rs` (EMA, RSI Wilder, ATR, momentum/ATR, range, régime),
-  `named.rs` (V1 BASE, V2 TICK MOMENTUM avec confirmation sur N observations par symbole,
-  V3 PULLBACK, V4 RANGE, V5 TREND, V6 ADAPTIVE qui choisit et explique choix/rejets),
-  `rules.rs` (stratégies personnelles en règles : catalogue de mesures, persistance,
-  miroir achat/vente, validation et contrôle de logique), `nl.rs` (phrase française →
-  règles proposées, hypothèses et parties non comprises signalées). Trait `TickStrategy` :
-  `id()` en `&str`, `no_individual_stop()`, `diagnostics()`, `feedback()`. Option
-  `Exits.no_individual_stop` (risque élevé). `MarketContext.bars` (bougies M1 clôturées),
-  `TickFeatures.symbol`. **`cargo test -p aegis-tick` : 42 réussis.**
-- `crates/aegis-risk` : `TradeProposal.manual_launch` / `probability_gate` (pour un
-  lancement manuel, seuil de probabilité et espérance nette informatifs sauf demande) ;
-  `DayStats` : heure de reset + fuseau (`day_offset_ms`, `day_offset`, `next_reset_ms`),
-  totaux hebdomadaires ; `GoalPeriod::Week`. **`cargo test -p aegis-risk` : 74 réussis**
-  (dont `weekly_goal_and_shifted_reset_hour`).
+**Publication** : voir la section « 4.0.0 PUBLIÉE » quand elle existe ; sinon reprendre :
+pousser `main` et l'étiquette `v4.0.0`, attendre la CI (installateurs Windows / Linux),
+construire les paquets macOS sur le Mac, remplir `RELEASES/`, créer la pré-version GitHub en
+brouillon avec les petits fichiers puis `gh release upload` un fichier à la fois.
 
-**Écrit, pas encore compilé** (`crates/aegis-core`) :
-- `studio.rs` : définitions versionnées (V1–V6 + personnelles + variantes), duplication,
-  archivage, retour de version, export/import JSON, lancements manuels FORWARD
-  (simulation) / DÉMO / RÉEL (phrase « <login> J'ACCEPTE LE RISQUE REEL » + durée),
-  pause / arrêt, exécuteurs par stratégie avec états BUY / SELL / WAIT / NO TRADE /
-  DATA INVALID / RISK BLOCKED, positions simulées du forward test, Quick Lab.
-- `decide.rs` (`EntrySource.launch`, contrôle `lancement_manuel` à la place du stade),
-  `tickflow.rs` (contexte bougies, `run_tick_backtest_built`, appel `studio_on_tick`,
-  `TickMeta.launch_id/sub_strategy`), `command.rs` (commandes Strategy*, QuickLab,
-  Launch*, Assistant*, SetObjectives, Profile*, RestoreSettings, SetUiPrefs ;
-  `Internal::QuickLabDone`), `engine.rs`/`view.rs` (champs `studio`, `assistant`,
-  `profiles`, `objectives`), `config.rs` (`[studio] no_stop_emergency_multiple = 4`),
-  arrêt d'urgence → `studio_pause_all`.
-
-**Fait le 2026-12-06 (suite), commit local de phase** :
-- `crates/aegis-core/src/profiles.rs` : objectifs jour / semaine / mois (montant ou %, base
-  solde / fonds propres), heure de reset + fuseau (→ `DayStats`), coûts inclus ou non,
-  politiques notification / arrêt des entrées / fermeture proposée à confirmer, perte
-  journalière max en montant, pause après N erreurs d'exécution (reprise manuelle :
-  `ObjectivesAction { action: "resume" }`), contrôle « objectifs » dans `decide.rs`,
-  bandeau COMPTE / ANALYSE-SIMULATION-EXÉCUTION / EXÉCUTION ACTIVE-SUSPENDUE ; profils
-  prudent / équilibré / personnalisé / expérimental (démo seulement) séparés démo / réel,
-  sauvegarde avant application, restauration, historique qui / quoi / quand / valeurs
-  (y compris `SetRiskConfig`), préférences d'interface (thème obsidian / sombre / clair).
-- `crates/aegis-core/src/assistant.rs` : assistant à intentions (positions, pourquoi X
-  attend, comparaison, création de stratégie par phrase, objectifs, erreurs MT5,
-  statistiques, état, lancer / suspendre / arrêter) ; toute modification = proposition à
-  confirmer (expire après 10 min) ; jamais de lancement RÉEL ; ne peut pas obtenir
-  d'autorisation (règle d'architecture : `grant_autonomy` seulement dans `command.rs`,
-  l'autorisation d'un lancement est donc créée dans le gestionnaire `LaunchStrategy`).
-- Défauts trouvés par les tests de bout en bout et corrigés : décision d'une stratégie
-  personnelle refusée par la clé étrangère `decisions → strategies` (chaque stratégie du
-  Studio a maintenant sa ligne) ; historique des WAIT figé après le premier.
-- `crates/aegis-core/tests/studio.rs` (simulateur, vrai protocole) : lancement manuel DÉMO
-  d'une stratégie au stade Recherche → RISK BLOCKED (jour non autorisé) puis ordre réel au
-  simulateur, contrôles probabilité informatifs, forward test simulé, objectif atteint →
-  entrées bloquées, arrêt du lancement → autorisation révoquée ; V6 en forward, Quick Lab,
-  assistant, profils, versions/rollback/export/import, persistance après redémarrage.
-  **`./scripts/test.sh` : 382 réussis, 0 échec.**
-
-**Reste, dans l'ordre** :
-1. Desktop : thème OBSIDIAN persistant (via `SetUiPrefs`), pages Strategy Builder, Quick
-   Lab, Adaptive Engine, AI Assistant, Daily Objectives / profils, Orders, Signal IA,
-   bandeau de mode (`view.objectives.*_banner`), dialogue de lancement avec confirmation ;
-   correspondance avec les 20 pages de la directive.
-2. Docs (README, ARCHITECTURE, USER_MANUAL, RISK, TEST_REPORT, KNOWN_LIMITATIONS,
-   CHANGELOG, DECISIONS : no-stop = stop d'urgence du Risk Guardian conservé ; objectif de
-   la configuration de risque désactivé quand l'utilisateur enregistre ses Objectifs ;
-   l'assistant n'obtient jamais d'autorisation), CI, numéro de version, pré-version GitHub.
-
-Reprendre : `cd /Volumes/HIKSEMI/adonai3/adonai/aegis && . "$HOME/.cargo/env" &&
-git status && cargo build --workspace --tests` (les erreurs restantes doivent concerner
-`assistant` / `profiles`).
+**NON VÉRIFIÉ** : fenêtre native 4.0 et clics dans l'interface ; V1–V6 sur un vrai terminal ;
+aucun lancement RÉEL (consigne : jamais de compte réel).
 
 ## 3.0.2 PUBLIÉE (pré-version GitHub, 2026-12-04)
 
