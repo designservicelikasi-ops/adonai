@@ -1,42 +1,22 @@
 # AEGIS — État du projet et rapport de livraison
 
-## ⏸ ARRÊT EN COURS DE PUBLICATION 4.0.0 (note du 2026-12-06, ~22 h 50)
+## 4.0.0 PUBLIÉE (pré-version GitHub, 2026-12-06 22 h 18)
 
-Arrêt demandé par l'utilisateur pendant l'envoi des fichiers de la pré-version. **Tout le code,
-les tests, la CI et `RELEASES/` sont terminés** ; seule la publication GitHub reste à finir.
+- Pré-version GitHub **`v4.0.0`** publiée (étiquette sur `296c1ed`), 20 fichiers, mêmes noms
+  que la 3.0.2 : installateurs Windows / Linux = artefacts de la CI **47696398136** (sommes de
+  la CI revérifiées), paquets macOS construits sur le Mac (dmg VALID, moteur embarqué 4.0.0
+  démarré), moteurs `aegisd-*`, connecteur 1.31 (inchangé), `CHANGELOG.md`,
+  `aegis.example.toml`, `SHA256SUMS.txt`, `SHA256SUMS-serveurs-renommes.txt`.
+- Les 20 fichiers ont été **retéléchargés depuis GitHub** et sont identiques octet par octet aux
+  livrables de `RELEASES/` (empreintes et `cmp`).
+- Envoi : débit montant vers GitHub ≈ 0,17 Mo/s (AppImage 90 Mo en 12 min) ; coupures
+  pendant la première tentative, d'où l'envoi fichier par fichier.
 
-État exact :
-- `main` poussé (`296c1ed`) ; étiquette `v4.0.0` poussée ; CI 47694793572 et 47696398136
-  vertes (Linux, Windows). Les commits locaux suivants (cette note, rapport de tests,
-  `RELEASES/README.md`) ne sont **pas poussés**.
-- `RELEASES/` rempli et vérifié (63 fichiers dans `SHA256SUMS.txt`, tous OK) ; 3.0.2 archivée
-  dans `RELEASES/archive-3.0.2/`.
-- Pré-version GitHub **`v4.0.0` en BROUILLON** (pas encore publiée), 14 fichiers sur 20 déjà
-  envoyés : `CHANGELOG.md`, `SHA256SUMS.txt`, `SHA256SUMS-serveurs-renommes.txt`,
-  `aegis.example.toml`, les 5 fichiers du connecteur, `AEGIS_4.0.0_x64-setup.exe`,
-  `AEGIS-4.0.0-macos-arm64.zip`, `AEGIS_4.0.0_aarch64.dmg`, `AEGIS_4.0.0_amd64.deb`,
-  `AEGIS-4.0.0-1.x86_64.rpm`.
-- **Reste à envoyer (6)** : `AEGIS_4.0.0_x64_en-US.msi`, `AEGIS_4.0.0_x64_fr-FR.msi`,
-  `aegisd-macos-arm64`, `aegisd-linux-x64`, `aegisd-windows-x64.exe`,
-  `AEGIS_4.0.0_amd64.AppImage` (la connexion à GitHub coupait : « check your internet
-  connection »).
-
-Reprendre :
-```sh
-cd /Volumes/HIKSEMI/adonai3/adonai/aegis
-U=$(mktemp -d); R=RELEASES
-cp $R/windows/AEGIS_4.0.0_x64_en-US.msi $R/windows/AEGIS_4.0.0_x64_fr-FR.msi $R/linux/AEGIS_4.0.0_amd64.AppImage $U/
-cp $R/server/macos/aegisd $U/aegisd-macos-arm64; cp $R/server/linux/aegisd $U/aegisd-linux-x64
-cp $R/server/windows/aegisd.exe $U/aegisd-windows-x64.exe
-for f in $U/*; do gh release upload v4.0.0 "$f" --clobber; done   # un fichier à la fois, relancer en cas d'échec
-gh release view v4.0.0 --json assets --jq '.assets | length'          # doit donner 20
-```
-Puis : retélécharger les 20 fichiers (`gh release download v4.0.0 -D <dossier>`) et comparer
-avec `RELEASES/SHA256SUMS.txt` et `SHA256SUMS-serveurs-renommes.txt` ; publier
-(`gh release edit v4.0.0 --draft=false --prerelease`) ; ajouter ici « 4.0.0 PUBLIÉE » ;
-commit et `git push origin main` (message avec `[skip ci]`) ; rapport final en français avec
-les quatre étiquettes (TESTÉ ET FONCTIONNEL / PARTIELLEMENT TESTÉ / NON VÉRIFIÉ / BLOQUÉ PAR
-UNE DÉPENDANCE EXTERNE).
+**Prochaine séance (proposée)** : installer 4.0.0 sur le Mac (`AEGIS_4.0.0_aarch64.dmg`, clic
+droit → Ouvrir) ; ouvrir la fenêtre native et vérifier au clic les nouvelles pages (lancement
+FORWARD puis DÉMO d'une stratégie, Confirmer de l'assistant, objectifs, profils, thème) ;
+reprendre l'essai MT5 DÉMO (compte démo ≥ 1 000 USD, étapes 5 à 14) avec un lancement manuel
+DÉMO ; puis le PC Windows. Jamais de compte réel.
 
 ## 4.0.0 — directive « AEGIS VERSION FINALE » (2026-12-06)
 
@@ -58,7 +38,7 @@ limites : `KNOWN_LIMITATIONS.md` § 4.0 ; résultats : `TEST_REPORT.md` § 4.0.0
 47696398136 vertes sous Linux et Windows (382 tests chacune, installateurs installés et
 désinstallés, moteurs démarrés ; macOS refusé par GitHub : « cancelled »). Paquets macOS
 construits sur le Mac (dmg VALID, moteur embarqué 4.0.0 démarré). `RELEASES/` rempli
-(3.0.2 → `archive-3.0.2/`) ; pré-version GitHub `v4.0.0` : en brouillon, voir la note d'arrêt ci-dessus.
+(3.0.2 → `archive-3.0.2/`) ; pré-version GitHub `v4.0.0` publiée (section ci-dessus).
 
 **NON VÉRIFIÉ** : fenêtre native 4.0 et clics dans l'interface ; V1–V6 sur un vrai terminal ;
 aucun lancement RÉEL (consigne : jamais de compte réel).
