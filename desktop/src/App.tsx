@@ -29,6 +29,14 @@ import Security from "./pages/Security";
 import Notifications from "./pages/Notifications";
 import Audit from "./pages/Audit";
 import Command from "./pages/v3/Command";
+import StudioStrategies from "./pages/v4/Strategies";
+import Builder from "./pages/v4/Builder";
+import QuickLab from "./pages/v4/QuickLab";
+import Signals from "./pages/v4/Signals";
+import Adaptive from "./pages/v4/Adaptive";
+import Assistant from "./pages/v4/Assistant";
+import { Objectives, Profiles } from "./pages/v4/Objectives";
+import { applyTheme, currentTheme, Theme } from "./theme";
 import LiveMarket from "./pages/v3/LiveMarket";
 import AiDecisions from "./pages/v3/AiDecisions";
 import FastLearning from "./pages/v3/FastLearning";
@@ -43,72 +51,128 @@ type PageProps = { s: Json; refresh: () => void; go: (section: string, tab?: str
 interface TabDef { id: string; label: string; keywords?: string; render: (p: PageProps) => JSX.Element }
 interface SectionDef { id: string; label: string; icon: string; tabs: TabDef[] }
 
-// AEGIS 3.0 navigation: 13 sections. Each section groups its new views and the pages of
-// earlier versions as tabs, so no existing function disappears. Every page reads the engine.
+// Navigation: the 20 pages of the final directive, grouped in sections (Dashboard, Market
+// Overview, Tick Analysis, Strategy Studio — Strategies, Strategy Builder, Quick Lab, Signal IA,
+// Adaptive Engine —, AI Assistant, Research Center, Backtesting, Positions & Orders, MT5
+// Connection, Risk Guardian, Daily Objectives, News Intelligence, Logs, Notifications,
+// Settings). The pages of earlier versions stay as tabs: no function disappears.
 const SECTIONS: SectionDef[] = [
-  { id: "command", label: "Command Center", icon: "◆", tabs: [
-    { id: "overview", label: "Vue d'ensemble", keywords: "accueil synthèse prix spread profit", render: (p) => <Command s={p.s} go={(x) => p.go(x)} /> },
+  { id: "command", label: "Dashboard", icon: "◆", tabs: [
+    { id: "overview", label: "Vue d'ensemble", keywords: "dashboard accueil synthèse prix spread profit objectif", render: (p) => <Command s={p.s} go={(x) => p.go(x)} /> },
     { id: "classic", label: "Synthèse 0.3", keywords: "état synthèse", render: (p) => <CommandCenter s={p.s} /> },
   ] },
-  { id: "market", label: "Live Market", icon: "◐", tabs: [
-    { id: "ticks", label: "Ticks & microstructure", keywords: "tick momentum vitesse accélération spread oscillation pression", render: (p) => <LiveMarket s={p.s} /> },
-    { id: "chart", label: "Graphique & compte", keywords: "bougies graphique", render: (p) => <Dashboard s={p.s} refresh={p.refresh} /> },
+  { id: "market", label: "Market Overview", icon: "◐", tabs: [
+    { id: "chart", label: "Graphique & compte", keywords: "bougies graphique market overview", render: (p) => <Dashboard s={p.s} refresh={p.refresh} /> },
     { id: "regimes", label: "Régimes multi-unités", keywords: "régimes structure M1 M5 H1 H4", render: () => <MarketIntel /> },
     { id: "scanner", label: "Scanner d'opportunités", keywords: "opportunités score", render: () => <Scanner /> },
   ] },
-  { id: "ai", label: "AI Intelligence", icon: "✦", tabs: [
-    { id: "decision", label: "Décision tick", keywords: "buy sell wait raisons confiance contradictions", render: (p) => <AiDecisions s={p.s} /> },
-    { id: "decisions", label: "Journal des décisions", keywords: "signaux refus", render: (p) => <Decisions s={p.s} /> },
-    { id: "brain", label: "Cerveau micro-profits", keywords: "micro profit cible", render: (p) => <Brain s={p.s} /> },
-    { id: "probability", label: "Probabilités & Shadow", keywords: "calibration champion challenger", render: (p) => <Intelligence s={p.s} /> },
+  { id: "ticks", label: "Tick Analysis", icon: "∿", tabs: [
+    { id: "live", label: "Ticks & microstructure", keywords: "tick analysis momentum vitesse accélération spread oscillation pression", render: (p) => <LiveMarket s={p.s} /> },
+    { id: "decision", label: "Décision tick (fusion)", keywords: "buy sell wait raisons confiance contradictions", render: (p) => <AiDecisions s={p.s} /> },
+    { id: "archive", label: "Tick Data Lab", keywords: "archive compression intégrité rétention lots", render: (p) => <TickLab refresh={p.refresh} /> },
   ] },
-  { id: "learning", label: "Fast Learning", icon: "↯", tabs: [
-    { id: "engine", label: "Apprentissage continu", keywords: "expériences modèles champion challenger dérive", render: (p) => <FastLearning refresh={p.refresh} /> },
-    { id: "research", label: "Recherche de paramètres", keywords: "sweep audit données", render: (p) => <Learning s={p.s} refresh={p.refresh} /> },
-  ] },
-  { id: "lab", label: "Strategy Lab", icon: "⚗", tabs: [
-    { id: "tick", label: "Stratégies tick", keywords: "momentum reversal breakout oscillation spread volatilité", render: (p) => <StrategyLab refresh={p.refresh} /> },
+  { id: "studio", label: "Strategy Studio", icon: "⚗", tabs: [
+    { id: "strategies", label: "Strategies", keywords: "v1 v2 v3 v4 v5 v6 versions lancer dupliquer archiver exporter importer", render: (p) => <StudioStrategies go={p.go} /> },
+    { id: "builder", label: "Strategy Builder", keywords: "créer règles conditions phrase sans stop", render: (p) => <Builder go={p.go} /> },
+    { id: "quicklab", label: "Quick Lab", keywords: "tester validation logique test rapide forward", render: () => <QuickLab /> },
+    { id: "signals", label: "Signal IA", keywords: "signal buy sell wait no trade data invalid risk blocked lancements forward", render: () => <Signals /> },
+    { id: "adaptive", label: "Adaptive Engine", keywords: "v6 adaptatif régime choix", render: () => <Adaptive /> },
+    { id: "research", label: "Stratégies tick (recherche)", keywords: "momentum reversal breakout oscillation champion", render: (p) => <StrategyLab refresh={p.refresh} /> },
     { id: "candle", label: "Stratégies bougies", keywords: "paramètres promotion", render: (p) => <Strategies s={p.s} refresh={p.refresh} /> },
   ] },
-  { id: "news", label: "News Intelligence", icon: "☰", tabs: [
-    { id: "intel", label: "Veille financière", keywords: "actualités banques centrales chocs gdelt sources", render: (p) => <NewsIntel refresh={p.refresh} /> },
-    { id: "calendar", label: "Calendrier de base", keywords: "calendrier annonces", render: (p) => <News s={p.s} /> },
+  { id: "assistant", label: "AI Assistant", icon: "✦", tabs: [
+    { id: "chat", label: "Assistant", keywords: "chatbot question pourquoi expliquer", render: () => <Assistant /> },
   ] },
-  { id: "execution", label: "Execution Center", icon: "⇅", tabs: [
-    { id: "orders", label: "Positions & ordres", keywords: "trading clôturer modifier", render: (p) => <Trading s={p.s} refresh={p.refresh} /> },
+  { id: "execution", label: "Positions & Orders", icon: "⇅", tabs: [
+    { id: "orders", label: "Positions & ordres", keywords: "positions orders trading clôturer modifier", render: (p) => <Trading s={p.s} refresh={p.refresh} /> },
     { id: "exits", label: "Exit Intelligence", keywords: "sortie secure close urgence stop virtuel", render: () => <ExitIntel /> },
     { id: "position", label: "Position Intelligence", keywords: "hold secure stop suiveur", render: (p) => <PositionIntel s={p.s} refresh={p.refresh} /> },
     { id: "micro", label: "Micro-Profit", keywords: "objectifs nets frais", render: (p) => <Micro s={p.s} /> },
-    { id: "mt5", label: "Terminal MT5", keywords: "connecteur latence glissement", render: (p) => <Mt5 s={p.s} /> },
+    { id: "mt5", label: "MT5 Connection", keywords: "terminal connecteur latence glissement mt5 connexion", render: (p) => <Mt5 s={p.s} /> },
   ] },
-  { id: "risk", label: "Risk Control", icon: "⛨", tabs: [
+  { id: "risk", label: "Risk Guardian", icon: "⛨", tabs: [
     { id: "guardian", label: "Risk Guardian", keywords: "limites drawdown arrêt", render: (p) => <RiskGuardian s={p.s} refresh={p.refresh} /> },
-    { id: "config", label: "Limites & modes", keywords: "risque réglages sl tp", render: (p) => <Settings s={p.s} refresh={p.refresh} /> },
+    { id: "objectives", label: "Daily Objectives", keywords: "objectif journalier hebdomadaire mensuel perte maximale reset fuseau", render: (p) => <Objectives s={p.s} /> },
+    { id: "profiles", label: "Profils & historique", keywords: "profil prudent équilibré expérimental sauvegarde restaurer historique", render: () => <Profiles /> },
+    { id: "config", label: "Limites & modes", keywords: "risque réglages sl tp sessions jours", render: (p) => <Settings s={p.s} refresh={p.refresh} /> },
     { id: "autonomy", label: "Autonomy Commander", keywords: "autorisation demo live permissions", render: (p) => <Autonomy s={p.s} refresh={p.refresh} /> },
     { id: "portfolio", label: "Exposition", keywords: "multi-actifs corrélations devises", render: (p) => <Portfolio s={p.s} refresh={p.refresh} /> },
     { id: "recovery", label: "Recovery & Hedge", keywords: "re-entry couverture martingale", render: (p) => <Recovery s={p.s} /> },
   ] },
-  { id: "ticklab", label: "Tick Data Lab", icon: "▦", tabs: [
-    { id: "archive", label: "Archive des ticks", keywords: "compression intégrité rétention lots", render: (p) => <TickLab refresh={p.refresh} /> },
-  ] },
-  { id: "history", label: "Trade History", icon: "↗", tabs: [
-    { id: "performance", label: "Performance & journal", keywords: "résultats statistiques transactions", render: (p) => <Performance s={p.s} /> },
-    { id: "audit", label: "Audit", keywords: "traçabilité ordres commandes", render: (p) => <Audit s={p.s} refresh={p.refresh} /> },
+  { id: "research", label: "Research Center", icon: "↯", tabs: [
+    { id: "engine", label: "Fast Learning", keywords: "expériences modèles champion challenger dérive apprentissage", render: (p) => <FastLearning refresh={p.refresh} /> },
+    { id: "params", label: "Recherche de paramètres", keywords: "sweep audit données", render: (p) => <Learning s={p.s} refresh={p.refresh} /> },
+    { id: "brain", label: "Cerveau micro-profits", keywords: "micro profit cible", render: (p) => <Brain s={p.s} /> },
+    { id: "probability", label: "Probabilités & Shadow", keywords: "calibration champion challenger", render: (p) => <Intelligence s={p.s} /> },
+    { id: "decisions", label: "Journal des décisions", keywords: "signaux refus", render: (p) => <Decisions s={p.s} /> },
   ] },
   { id: "backtest", label: "Backtesting", icon: "⟲", tabs: [
     { id: "tick", label: "Backtest tick", keywords: "rejeu walk-forward hors échantillon", render: (p) => <TickBacktest refresh={p.refresh} /> },
     { id: "candle", label: "Backtest bougies", keywords: "historique", render: (p) => <Backtesting s={p.s} refresh={p.refresh} /> },
   ] },
-  { id: "system", label: "System Monitor", icon: "⌁", tabs: [
-    { id: "health", label: "Santé & ressources", keywords: "cpu ram stockage journaux sauvegarde", render: (p) => <System s={p.s} refresh={p.refresh} /> },
+  { id: "news", label: "News Intelligence", icon: "☰", tabs: [
+    { id: "intel", label: "Veille financière", keywords: "actualités banques centrales chocs gdelt sources", render: (p) => <NewsIntel refresh={p.refresh} /> },
+    { id: "calendar", label: "Calendrier de base", keywords: "calendrier annonces", render: (p) => <News s={p.s} /> },
+  ] },
+  { id: "history", label: "Trade History", icon: "↗", tabs: [
+    { id: "performance", label: "Performance & journal", keywords: "résultats statistiques transactions", render: (p) => <Performance s={p.s} /> },
+    { id: "audit", label: "Audit", keywords: "traçabilité ordres commandes", render: (p) => <Audit s={p.s} refresh={p.refresh} /> },
+  ] },
+  { id: "system", label: "Logs & System", icon: "⌁", tabs: [
+    { id: "health", label: "Logs & santé", keywords: "logs journaux cpu ram stockage sauvegarde", render: (p) => <System s={p.s} refresh={p.refresh} /> },
     { id: "alerts", label: "Notifications", keywords: "alertes avertissements", render: (p) => <Notifications s={p.s} refresh={p.refresh} /> },
     { id: "security", label: "Sécurité", keywords: "clés certificat refus", render: (p) => <Security s={p.s} refresh={p.refresh} /> },
   ] },
   { id: "settings", label: "Settings", icon: "⚙", tabs: [
     { id: "connection", label: "Connexion au moteur", keywords: "appairage jeton url", render: () => <></> },
+    { id: "appearance", label: "Apparence", keywords: "thème aurora obsidian sombre clair", render: (p) => <Appearance s={p.s} /> },
     { id: "shortcuts", label: "Raccourcis", keywords: "clavier", render: () => <Shortcuts /> },
   ] },
 ];
+
+/** Theme choice: stored by the engine (every window agrees) and cached locally for the first paint. */
+function Appearance({ s }: { s: Json }) {
+  const toast = useToast();
+  const current = s?.ui_prefs?.theme ?? currentTheme();
+  const pick = async (t: Theme) => {
+    applyTheme(t);
+    try { toast("ok", await api.command("set_ui_prefs", { prefs: { theme: t } })); } catch (e) { toast("bad", (e as ApiError).message); }
+  };
+  return (
+    <div className="grid max-w-3xl gap-4 md:grid-cols-2">
+      {([["aurora", "AEGIS AURORA", "Thème principal : blanc cassé, or élégant, graphite."], ["obsidian", "OBSIDIAN", "Thème secondaire : noir profond et or."]] as [Theme, string, string][]).map(([id, name, text]) => (
+        <button key={id} onClick={() => pick(id)} aria-pressed={current === id} className={cx("rounded-xl border p-4 text-left shadow-panel", current === id ? "border-aegis-500 ring-2 ring-aegis-500/30" : "border-ink-700")}>
+          <div className={cx("mb-3 h-16 rounded-lg border", id === "aurora" ? "border-[#E8E3D8] bg-[#F5F3ED]" : "border-[#29303A] bg-[#0A0C0F]")}>
+            <div className={cx("m-2 h-3 w-1/2 rounded", id === "aurora" ? "bg-white" : "bg-[#14181D]")} />
+            <div className="m-2 h-2 w-1/3 rounded bg-[#C6A15B]" />
+          </div>
+          <div className="font-semibold">{name}</div>
+          <div className="text-xs text-fog-400">{text}</div>
+        </button>
+      ))}
+      <p className="text-xs text-fog-500 md:col-span-2">La préférence est enregistrée par le moteur et conservée après redémarrage.</p>
+    </div>
+  );
+}
+
+/** Account / activity / execution banner: always visible, from the engine. */
+function ModeBanner({ s }: { s: Json | null }) {
+  const o = s?.objectives;
+  if (!o) return null;
+  const acc: Tone = o.account_banner === "COMPTE RÉEL" ? "bad" : o.account_banner === "AUCUN COMPTE" ? "muted" : o.account_banner === "SIMULATEUR" ? "warn" : "info";
+  const ex: Tone = o.execution_banner === "EXÉCUTION ACTIVE" ? "ok" : "warn";
+  return (
+    <div className={cx("flex flex-wrap items-center gap-2 border-b px-4 py-1.5 text-xs", o.account_banner === "COMPTE RÉEL" ? "border-down-500/40 bg-down-500/10" : "border-ink-700 bg-ink-900")} role="status" aria-label="mode">
+      <Badge tone={acc}>{o.account_banner}</Badge>
+      <Badge tone={o.activity_banner === "EXÉCUTION" ? "gold" : "muted"}>{o.activity_banner}</Badge>
+      <Badge tone={ex} dot={o.execution_banner === "EXÉCUTION ACTIVE"}>{o.execution_banner}</Badge>
+      <span className="truncate text-fog-400">{o.execution_detail}</span>
+      {(o.targets ?? []).filter((t: Json) => t.period === "day").map((t: Json) => (
+        <span key="d" className="ml-auto num text-fog-400">Objectif du jour : {t.achieved.toFixed(2)} / {t.amount.toFixed(2)} {o.currency} ({Math.round(t.progress_pct)} %)</span>
+      ))}
+    </div>
+  );
+}
 
 const SHORTCUTS: [string, string][] = [
   ["Ctrl/⌘ K", "Rechercher une page ou une fonction"],
@@ -245,9 +309,19 @@ function Palette({ open, onClose, onPick, enabled }: { open: boolean; onClose: (
   );
 }
 
+/** Section ids of earlier versions (links in pages, saved addresses) → current place. */
+const ALIASES: Record<string, [string, string]> = {
+  ai: ["ticks", "decision"],
+  learning: ["research", "engine"],
+  lab: ["studio", "research"],
+  ticklab: ["ticks", "archive"],
+};
+
 function parseHash() {
   const h = new URLSearchParams(window.location.hash.slice(1));
-  return { section: h.get("page") ?? "command", tab: h.get("tab") ?? "" };
+  const page = h.get("page") ?? "command";
+  const alias = ALIASES[page];
+  return alias ? { section: alias[0], tab: alias[1] } : { section: page, tab: h.get("tab") ?? "" };
 }
 
 export default function App() {
@@ -267,8 +341,12 @@ export default function App() {
   const s = sum.data;
   const symbols: string[] = (s?.specs ?? []).map((x: Json) => x.symbol);
   useEffect(() => { if (!symbol && symbols.length) setSymbol(symbols[0]); }, [symbols.join(","), symbol]);
+  // The engine holds the theme preference: follow it (and cache it for the next start).
+  const engineTheme = s?.ui_prefs?.theme;
+  useEffect(() => { if (engineTheme === "aurora" || engineTheme === "obsidian") applyTheme(engineTheme); }, [engineTheme]);
 
-  const go = (sec: string, tab?: string) => {
+  const go = (target: string, tabArg?: string) => {
+    const [sec, tab] = ALIASES[target] ?? [target, tabArg];
     setSection(sec);
     if (tab) setTabs((t) => ({ ...t, [sec]: tab }));
   };
@@ -340,7 +418,7 @@ export default function App() {
             <img src="/aegis-logo.svg" className="h-9 w-9" alt="" />
             <div>
               <div className="text-sm font-semibold tracking-[.35em]">AEGIS</div>
-              <div className="text-[10px] text-fog-500">3.0 · tick-first</div>
+              <div className="text-[10px] text-fog-500">{s?.version ?? ""} · tick-first</div>
             </div>
           </div>
           <div className="gold-rule mx-5 mb-2" />
@@ -377,6 +455,7 @@ export default function App() {
           {configured && (
             <TopBar s={s} error={sum.error} autonomy={autonomy.data} onKill={() => setKillOpen(true)} onSearch={() => setPaletteOpen(true)} onAutonomy={() => go("risk", "autonomy")} onSettings={() => go("settings")} onNotifications={() => go("system", "alerts")} />
           )}
+          {configured && <ModeBanner s={s} />}
           {configured && sum.error && (
             <div className="border-b border-down-500/30 bg-down-500/10 px-5 py-2 text-sm text-down-400">
               {unauthorized ? "Le moteur refuse le jeton : reconfigurez la connexion (Settings)." : `Moteur injoignable — ${sum.error}. Les dernières données affichées peuvent être périmées.`}

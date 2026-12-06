@@ -11,6 +11,7 @@ import { actionTone } from "./LiveMarket";
 export default function Command({ s, go }: { s: Json; go: (page: string) => void }) {
   const { symbol } = useSymbol();
   const tickq = useView("tick", 1000);
+  const studio = useView("studio", 3000);
   if (!s) return <EmptyBox>Connexion au moteur…</EmptyBox>;
   const ccy = s.account?.currency ?? "";
   const m: Json = (s.markets ?? []).find((x: Json) => x.symbol === symbol);
@@ -30,7 +31,7 @@ export default function Command({ s, go }: { s: Json; go: (page: string) => void
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">Command Center</h1>
+          <h1 className="text-xl font-semibold tracking-tight">Dashboard</h1>
           <p className="text-sm text-fog-400">{symbol || "aucun instrument"} · {s.connection ? `${s.connection.server} #${s.connection.login}` : "terminal déconnecté"} · données {ago(s.now_ms)}</p>
         </div>
       </div>
@@ -87,12 +88,51 @@ export default function Command({ s, go }: { s: Json; go: (page: string) => void
         <Panel title="Compte">
           {!s.account ? <EmptyBox>Aucun compte.</EmptyBox> : (
             <div className="space-y-1.5 text-sm">
-              {[["Solde", fmtMoney(s.account.balance, ccy)], ["Équité", fmtMoney(s.account.equity, ccy)], ["Flottant", fmtSigned(s.floating_pnl)], ["Marge libre", fmtMoney(s.account.margin_free, ccy)], ["Type", String(s.account.trade_mode).toUpperCase()], ["Archive ticks", tb.lab?.enabled ? `${fmtNum(tb.lab.ticks ?? 0, 0)} ticks` : "désactivée"]].map(([k, v]) => (
+              {[["Broker", s.account.server], ["Solde", fmtMoney(s.account.balance, ccy)], ["Équité", fmtMoney(s.account.equity, ccy)], ["Marge utilisée", fmtMoney(s.account.margin, ccy)], ["Flottant", fmtSigned(s.floating_pnl)], ["Réalisé net du jour", fmtSigned(day ? day.realized_gross + day.commissions + day.swaps + day.fees : null)], ["Marge libre", fmtMoney(s.account.margin_free, ccy)], ["Type", String(s.account.trade_mode).toUpperCase()], ["Archive ticks", tb.lab?.enabled ? `${fmtNum(tb.lab.ticks ?? 0, 0)} ticks` : "désactivée"]].map(([k, v]) => (
                 <div key={k} className="flex justify-between border-b border-ink-750 py-0.5"><span className="text-fog-400">{k}</span><span className="num">{v}</span></div>
               ))}
             </div>
           )}
         </Panel>
+        <Panel title="Objectif & stratégies" className="xl:col-span-3" right={<button className="text-aegis-300 hover:underline" onClick={() => go("studio")}>Strategy Studio</button>}>
+          <ObjectiveAndStrategies s={s} studio={studio.data} go={go} />
+        </Panel>
+      </div>
+    </div>
+  );
+}
+
+/** Daily objective, maximum daily loss, launched strategies and their last signal. */
+function ObjectiveAndStrategies({ s, studio, go }: { s: Json; studio: Json; go: (page: string) => void }) {
+  const o: Json = s.objectives;
+  const goal: Json = (o?.targets ?? []).find((t: Json) => t.period === "day");
+  const rc: Json = s.risk_config;
+  const launches: Json[] = (studio?.launches ?? []).filter((l: Json) => l.active);
+  const last: Json = (studio?.signals ?? [])[0];
+  return (
+    <div className="grid gap-4 md:grid-cols-3">
+      <div role="button" tabIndex={0} className="cursor-pointer" onClick={() => go("risk")} onKeyDown={(e) => e.key === "Enter" && go("risk")}>
+        <div className="text-[11px] uppercase tracking-wider text-fog-500">Objectif journalier</div>
+        {goal ? (
+          <>
+            <div className="num text-lg font-semibold">{fmtNum(goal.achieved)} / {fmtNum(goal.amount)} {o.currency}</div>
+            <div className="mt-1 h-1.5 overflow-hidden rounded bg-ink-750"><div className={goal.reached ? "h-full bg-up-500" : "h-full bg-aegis-500"} style={{ width: `${Math.max(0, Math.min(100, goal.progress_pct))}%` }} /></div>
+            <div className="mt-1 text-xs text-fog-400">{fmtNum(goal.progress_pct, 0)} % · {goal.reached ? "ATTEINT" : `reste ${fmtNum(goal.remaining)}`}</div>
+          </>
+        ) : <div className="text-sm text-fog-400">{s.goal?.enabled ? `${fmtNum(s.goal.achieved)} / ${fmtNum(s.goal.amount)} (configuration de risque)` : "aucun objectif"}</div>}
+        <div className="mt-2 text-xs text-fog-400">Perte maximale du jour : {rc ? `${rc.max_daily_loss_pct} %` : "—"}{o?.daily_loss ? ` · ${fmtNum(o.daily_loss[1])} ${o.currency} (perte actuelle ${fmtNum(o.daily_loss[0])})` : ""}</div>
+      </div>
+      <div>
+        <div className="text-[11px] uppercase tracking-wider text-fog-500">Stratégies lancées</div>
+        {launches.length === 0 ? <div className="text-sm text-fog-400">aucune (fusion des stratégies de recherche seulement)</div> : (
+          <ul className="space-y-0.5 text-sm">{launches.slice(0, 5).map((l) => <li key={l.launch_id}><b>{l.strategy_name}</b> <span className="text-xs text-fog-400">{l.kind === "real" ? "RÉEL" : l.kind === "demo" ? "DÉMO" : "FORWARD"} · {l.symbols.join(", ")}{l.paused ? " · suspendue" : ""}</span></li>)}</ul>
+        )}
+      </div>
+      <div>
+        <div className="text-[11px] uppercase tracking-wider text-fog-500">Dernier signal</div>
+        {last ? (
+          <div className="text-sm"><Badge tone={last.state === "BUY" ? "ok" : last.state === "SELL" ? "bad" : last.state === "WAIT" ? "muted" : "warn"}>{String(last.state).replace("_", " ")}</Badge> {last.strategy_id} · {last.symbol} · {fmtTime(last.ts_ms)}<div className="truncate text-xs text-fog-400">{(last.rejections?.[0] ?? last.reasons?.[0]) || ""}</div></div>
+        ) : <div className="text-sm text-fog-400">aucun</div>}
       </div>
     </div>
   );

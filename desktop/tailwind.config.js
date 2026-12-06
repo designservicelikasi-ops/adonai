@@ -1,20 +1,24 @@
-/** AEGIS design tokens — PURE WHITE & GOLD, premium fintech.
+/** AEGIS design tokens. Two themes (styles.css): AEGIS AURORA (main: off-white, gold, graphite)
+ *  and OBSIDIAN (secondary: deep black and gold), switched with `data-theme` on <html>.
  *  The historical token names are kept (ink = surfaces, fog = text) so every page follows:
  *  ink-950 page cream → ink-850 white panels → ink-700 hairline borders; fog-100 is the main
  *  ink-black text. Gold is reserved for primary actions, selections, progress and key figures;
  *  the deep gold (#9A7839) is used for text on white (contrast ≥ 4.5:1). */
+/** A colour from the active theme (CSS variable holding "r g b"), opacity modifiers kept. */
+const v = (name) => `rgb(var(--${name}) / <alpha-value>)`;
+
 export default {
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
       colors: {
-        ink: { 950: "#F5F3ED", 900: "#FAF9F6", 850: "#FFFFFF", 800: "#FFFFFF", 750: "#F6F3EA", 700: "#E8E3D8", 600: "#DCD4C2", 500: "#BFB39A" },
-        fog: { 100: "#18202B", 300: "#3B4553", 400: "#697386", 500: "#858E9D" },
-        aegis: { 200: "#F3E7C9", 300: "#9A7839", 400: "#B08A45", 500: "#C6A15B", 600: "#9A7839", metal: "#D4AF37" },
-        up: { 400: "#1F7A52", 500: "#2E8B62" },
-        down: { 400: "#B43A30", 500: "#C4473C" },
-        warn: { 400: "#A86A12" },
-        info: { 400: "#2D63A6" },
+        ink: { 950: v("ink-950"), 900: v("ink-900"), 850: v("ink-850"), 800: v("ink-800"), 750: v("ink-750"), 700: v("ink-700"), 600: v("ink-600"), 500: v("ink-500") },
+        fog: { 100: v("fog-100"), 300: v("fog-300"), 400: v("fog-400"), 500: v("fog-500") },
+        aegis: { 200: v("aegis-200"), 300: v("aegis-300"), 400: v("aegis-400"), 500: v("aegis-500"), 600: v("aegis-600"), metal: "#D4AF37" },
+        up: { 400: v("up-400"), 500: v("up-500") },
+        down: { 400: v("down-400"), 500: v("down-500") },
+        warn: { 400: v("warn-400") },
+        info: { 400: v("info-400") },
       },
       fontFamily: {
         sans: ["Inter", "SF Pro Text", "-apple-system", "Segoe UI", "Roboto", "Ubuntu", "sans-serif"],

@@ -2,14 +2,75 @@
 @tailwind components;
 @tailwind utilities;
 
-:root { color-scheme: light; }
+/* AEGIS AURORA (main theme): off-white, gold, graphite. */
+:root, :root[data-theme="aurora"] {
+  color-scheme: light;
+  --ink-950: 245 243 237;
+  --ink-900: 250 249 246;
+  --ink-850: 255 255 255;
+  --ink-800: 255 255 255;
+  --ink-750: 246 243 234;
+  --ink-700: 232 227 216;
+  --ink-600: 220 212 194;
+  --ink-500: 191 179 154;
+  --fog-100: 24 32 43;
+  --fog-300: 59 69 83;
+  --fog-400: 105 115 134;
+  --fog-500: 133 142 157;
+  --aegis-200: 243 231 201;
+  --aegis-300: 154 120 57;
+  --aegis-400: 176 138 69;
+  --aegis-500: 198 161 91;
+  --aegis-600: 154 120 57;
+  --up-400: 31 122 82;
+  --up-500: 46 139 98;
+  --down-400: 180 58 48;
+  --down-500: 196 71 60;
+  --warn-400: 168 106 18;
+  --info-400: 45 99 166;
+  --scroll-thumb: #DCD4C2;
+  --scroll-edge: #FAF9F6;
+}
+/* OBSIDIAN (secondary theme): deep black, gold. */
+:root[data-theme="obsidian"] {
+  color-scheme: dark;
+  --ink-950: 10 12 15;
+  --ink-900: 16 19 24;
+  --ink-850: 20 24 29;
+  --ink-800: 24 29 35;
+  --ink-750: 29 35 42;
+  --ink-700: 41 48 58;
+  --ink-600: 58 67 79;
+  --ink-500: 86 96 109;
+  --fog-100: 236 230 216;
+  --fog-300: 200 193 178;
+  --fog-400: 154 161 172;
+  --fog-500: 127 135 147;
+  --aegis-200: 58 47 25;
+  --aegis-300: 217 182 110;
+  --aegis-400: 207 170 96;
+  --aegis-500: 198 161 91;
+  --aegis-600: 168 132 63;
+  --up-400: 76 195 138;
+  --up-500: 59 170 117;
+  --down-400: 240 119 107;
+  --down-500: 224 90 78;
+  --warn-400: 227 166 61;
+  --info-400: 110 162 230;
+  --scroll-thumb: #3A434F;
+  --scroll-edge: #101318;
+}
+/* Pages written for white panels follow the theme. */
+:root[data-theme="obsidian"] .bg-white { background-color: rgb(var(--ink-850)); }
+:root[data-theme="obsidian"] .bg-white\/95 { background-color: rgb(var(--ink-850) / .95); }
+:root[data-theme="obsidian"] .shadow-panel { box-shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px -16px rgba(0,0,0,.7); }
 html, body, #root { height: 100%; }
 body { @apply bg-ink-950 text-fog-100 font-sans antialiased; font-feature-settings: "cv11", "ss01"; }
 .num { @apply font-mono; font-variant-numeric: tabular-nums; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
-::-webkit-scrollbar-thumb { background: #DCD4C2; border-radius: 8px; border: 2px solid #FAF9F6; }
+::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 8px; border: 2px solid var(--scroll-edge); }
 ::-webkit-scrollbar-track { background: transparent; }
-input, select, textarea { @apply bg-white border border-ink-600 rounded-md px-2.5 py-1.5 text-sm text-fog-100 outline-none transition-shadow; }
+input, select, textarea { @apply bg-ink-850 border border-ink-600 rounded-md px-2.5 py-1.5 text-sm text-fog-100 outline-none transition-shadow; }
 input:focus, select:focus, textarea:focus { @apply border-aegis-500; box-shadow: 0 0 0 3px rgba(198,161,91,.22); }
 table { @apply w-full text-sm; }
 th { @apply text-left font-medium text-fog-400 text-[11px] uppercase tracking-wider px-3 py-2 border-b border-ink-700 bg-ink-900 sticky top-0; }

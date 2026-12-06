@@ -3,6 +3,10 @@ import ReactDOM from "react-dom/client";
 import App from "./App";
 import { ToastHost } from "./components/ui";
 import "./styles.css";
+import { applyTheme, currentTheme } from "./theme";
+
+// Theme before the first paint (the engine's stored preference follows once connected).
+applyTheme(currentTheme());
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
