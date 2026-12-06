@@ -1,30 +1,31 @@
-# AEGIS 3.0.2 — livrables
+# AEGIS 4.0.0 — livrables
 
 Ce dossier ne contient **que des fichiers réellement produits et vérifiés**. Les mêmes
-fichiers sont publiés dans la version GitHub `v3.0.2` (pré-version, DÉMO uniquement : le
+fichiers sont publiés dans la version GitHub `v4.0.0` (pré-version, DÉMO uniquement : le
 connecteur a tourné dans un vrai terminal MT5 sur Mac sous Wine, compte démo, mais aucun ordre
-réel n'a encore été passé). Empreintes : `SHA256SUMS.txt`.
+n'a encore été passé chez un broker). Empreintes : `SHA256SUMS.txt`.
 
-3.0.2 corrige ce que le premier essai MT5 DÉMO a révélé : connecteur 1.31 (plus de coupure
-toutes les ~5 s sous Wine), fichier `.set` produit par AEGIS, reconnexion du même compte,
-historique incrémental, alerte « solde trop petit », GDELT sans bruit (voir
-`release-notes/RELEASE_NOTES_3.0.2.md` et `release-notes/CHANGELOG.md`). Les livrables 3.0.1
-sont conservés dans `archive-3.0.1/`.
+4.0.0 est la version finale de la directive « AEGIS VERSION FINALE » : Strategy Studio (V1 BASE
+à V6 ADAPTIVE, stratégies personnelles, Quick Lab, lancements manuels FORWARD / DÉMO / RÉEL,
+états de signal), objectifs journalier / hebdomadaire / mensuel, profils et historique des
+réglages, AI Assistant, thèmes AEGIS AURORA et OBSIDIAN (voir
+`release-notes/RELEASE_NOTES_4.0.0.md`, `release-notes/CHANGELOG.md` et
+`documentation/STRATEGY_STUDIO.md`). Les livrables 3.0.2 sont conservés dans `archive-3.0.2/`.
 
 | Dossier | Contenu | Produit par | Vérification |
 |---|---|---|---|
-| `windows/` | installateurs AEGIS Desktop 3.0.2 (`.exe` NSIS, `.msi` en-US et fr-FR) | CI GitHub 47193869100 (étiquette `v3.0.2`), runner Windows | installation silencieuse de chacun, moteur installé lancé, désinstallation avec fichiers retirés (CI) ; sommes SHA-256 de la CI revérifiées après téléchargement |
-| `linux/` | AppImage, `.deb`, `.rpm` | CI GitHub 47193869100, runner Ubuntu 22.04 | `.deb` installé puis retiré ; `.rpm` installé, moteur lancé et retiré dans un conteneur Fedora 40 ; AppImage extraite, moteur lancé (CI) ; sommes revérifiées |
-| `macos/` | `AEGIS-3.0.2-macos-arm64.zip` (`AEGIS.app`), `AEGIS_3.0.2_aarch64.dmg` | machine de développement (Apple Silicon) | dmg vérifié (`hdiutil verify`) ; moteur embarqué démarré : version 3.0.2, `/health` → ok ; non signé |
-| `server/windows/`, `server/linux/` | moteur `aegisd` seul (service) + configuration d'exemple | CI GitHub 47193869100 | démarré avec le simulateur : `/health` → ok, version 3.0.2 (CI) |
-| `server/macos/` | moteur `aegisd` 3.0.2 + configuration d'exemple | machine de développement | identique au moteur embarqué de `AEGIS.app` |
-| `connector/` | connecteur MQL5 **1.31** (`.mq5`, `.mqh`) et `.ex5` compilés | `.ex5` par MetaEditor 6368 (MT5 sous Wine, Mac) | 0 erreur, 0 avertissement (aussi dans la CI, mêmes sources) ; `AegisSelfTest` ALL PASSED (22 contrôles) et connecteur connecté au moteur dans un **vrai terminal, compte démo** ; jamais essayé sous Windows |
-| `documentation/` | README, architecture, limites, rapport de tests, état du projet, guides ; rapport PDF de l'essai DÉMO sur Mac | — | — |
-| `release-notes/` | `RELEASE_NOTES_3.0.2.md`, `CHANGELOG.md` | — | — |
-| `archive-3.0.1/`, `archive-3.0.0/`, `archive-0.3.0/`, `archive-0.2.0/` | livrables des versions précédentes, conservés tels quels | — | — |
+| `windows/` | installateurs AEGIS Desktop 4.0.0 (`.exe` NSIS, `.msi` en-US et fr-FR) | CI GitHub 47696398136 (étiquette `v4.0.0`), runner Windows | installation silencieuse de chacun, moteur installé lancé, désinstallation avec fichiers retirés (CI) ; sommes SHA-256 de la CI revérifiées après téléchargement |
+| `linux/` | AppImage, `.deb`, `.rpm` | CI GitHub 47696398136, runner Ubuntu 22.04 | `.deb` installé puis retiré ; `.rpm` installé, moteur lancé et retiré dans un conteneur Fedora 40 ; AppImage extraite, moteur lancé (CI) ; sommes revérifiées |
+| `macos/` | `AEGIS-4.0.0-macos-arm64.zip` (`AEGIS.app`), `AEGIS_4.0.0_aarch64.dmg` | machine de développement (Apple Silicon) | dmg vérifié (`hdiutil verify` : VALID) ; moteur embarqué démarré avec le simulateur : version 4.0.0, `/health` → ok, V1 à V6 présentes ; non signé (clic droit → Ouvrir) |
+| `server/windows/`, `server/linux/` | moteur `aegisd` seul (service) + configuration d'exemple | CI GitHub 47696398136 | démarré avec le simulateur : `/health` → ok, version 4.0.0 (CI) |
+| `server/macos/` | moteur `aegisd` 4.0.0 + configuration d'exemple | machine de développement | identique octet par octet au moteur embarqué de `AEGIS.app` |
+| `connector/` | connecteur MQL5 **1.31** (`.mq5`, `.mqh`) et `.ex5` compilés — inchangé depuis 3.0.2 | `.ex5` par MetaEditor 6368 (MT5 sous Wine, Mac) | sources identiques à `mt5/` ; compilés aussi par la CI 47696398136 (job `mql5` réussi) ; `AegisSelfTest` ALL PASSED et connecteur connecté au moteur dans un **vrai terminal, compte démo** (3.0.2) ; jamais essayé sous Windows |
+| `documentation/` | README, architecture, décisions, limites, rapport de tests, état du projet, guides (dont `STRATEGY_STUDIO.md`) ; rapport PDF de l'essai DÉMO sur Mac (3.0.2) | — | — |
+| `release-notes/` | `RELEASE_NOTES_4.0.0.md`, `CHANGELOG.md` | — | — |
+| `archive-3.0.2/`, `archive-3.0.1/`, `archive-3.0.0/`, `archive-0.3.0/`, `archive-0.2.0/` | livrables des versions précédentes, conservés tels quels | — | — |
 
-Les `.ex5` de la CI diffèrent octet par octet de ceux publiés ici (autre version du compilateur) ;
-ceux d'ici sont exactement ceux qui ont tourné dans le terminal.
+Tests de la CI 47696398136 : 382 réussis, 0 échec sous Linux et sous Windows (le test macOS est
+refusé par GitHub pour ce compte : « cancelled »).
 
 AEGIS ne promet aucune rentabilité ; aucune stratégie ni aucun modèle n'a été validé sur des
-données de marché réelles. LIVE AUTO est désactivé par défaut.
+données de marché réelles. Le trading réel est désactivé par défaut.

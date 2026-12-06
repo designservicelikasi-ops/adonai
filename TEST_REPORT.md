@@ -49,7 +49,18 @@ après le premier. Les deux tests de bout en bout ont réussi 3 fois de suite.
   vérifiées par les tests du moteur et par appels directs à l'API).
 - Aucune stratégie V1–V6 ni personnelle sur un vrai terminal MT5 ; aucun lancement RÉEL
   (jamais de compte réel).
-- CI GitHub de la 4.0 : voir § CI ci-dessous une fois la version poussée.
+
+### CI GitHub de la 4.0 (observée)
+
+- Exécution **47694793572** (`main`, `296c1ed`) et **47696398136** (étiquette `v4.0.0`) :
+  tests **382 réussis, 0 échec sous Linux (Ubuntu 22.04) et sous Windows** (journaux
+  téléchargés et recomptés) ; moteurs Linux et Windows construits et démarrés avec le
+  simulateur (`/health` → ok, version 4.0.0) ; installateurs Windows (`.exe`, deux `.msi`)
+  installés en silence, moteur installé lancé, désinstallés avec fichiers retirés ; `.deb`
+  installé puis retiré, `.rpm` installé et retiré dans Fedora 40, AppImage extraite, moteur
+  lancé ; connecteur compilé par MetaEditor (job `mql5`). Sommes SHA-256 de la CI revérifiées
+  après téléchargement. Le test macOS est refusé par GitHub pour ce compte (« cancelled ») ; le
+  job `release` est donc sauté et les livrables sont assemblés à la main depuis les artefacts.
 
 ## A. Tests automatisés (3.0)
 

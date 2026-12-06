@@ -1,5 +1,43 @@
 # AEGIS — État du projet et rapport de livraison
 
+## ⏸ ARRÊT EN COURS DE PUBLICATION 4.0.0 (note du 2026-12-06, ~22 h 50)
+
+Arrêt demandé par l'utilisateur pendant l'envoi des fichiers de la pré-version. **Tout le code,
+les tests, la CI et `RELEASES/` sont terminés** ; seule la publication GitHub reste à finir.
+
+État exact :
+- `main` poussé (`296c1ed`) ; étiquette `v4.0.0` poussée ; CI 47694793572 et 47696398136
+  vertes (Linux, Windows). Les commits locaux suivants (cette note, rapport de tests,
+  `RELEASES/README.md`) ne sont **pas poussés**.
+- `RELEASES/` rempli et vérifié (63 fichiers dans `SHA256SUMS.txt`, tous OK) ; 3.0.2 archivée
+  dans `RELEASES/archive-3.0.2/`.
+- Pré-version GitHub **`v4.0.0` en BROUILLON** (pas encore publiée), 14 fichiers sur 20 déjà
+  envoyés : `CHANGELOG.md`, `SHA256SUMS.txt`, `SHA256SUMS-serveurs-renommes.txt`,
+  `aegis.example.toml`, les 5 fichiers du connecteur, `AEGIS_4.0.0_x64-setup.exe`,
+  `AEGIS-4.0.0-macos-arm64.zip`, `AEGIS_4.0.0_aarch64.dmg`, `AEGIS_4.0.0_amd64.deb`,
+  `AEGIS-4.0.0-1.x86_64.rpm`.
+- **Reste à envoyer (6)** : `AEGIS_4.0.0_x64_en-US.msi`, `AEGIS_4.0.0_x64_fr-FR.msi`,
+  `aegisd-macos-arm64`, `aegisd-linux-x64`, `aegisd-windows-x64.exe`,
+  `AEGIS_4.0.0_amd64.AppImage` (la connexion à GitHub coupait : « check your internet
+  connection »).
+
+Reprendre :
+```sh
+cd /Volumes/HIKSEMI/adonai3/adonai/aegis
+U=$(mktemp -d); R=RELEASES
+cp $R/windows/AEGIS_4.0.0_x64_en-US.msi $R/windows/AEGIS_4.0.0_x64_fr-FR.msi $R/linux/AEGIS_4.0.0_amd64.AppImage $U/
+cp $R/server/macos/aegisd $U/aegisd-macos-arm64; cp $R/server/linux/aegisd $U/aegisd-linux-x64
+cp $R/server/windows/aegisd.exe $U/aegisd-windows-x64.exe
+for f in $U/*; do gh release upload v4.0.0 "$f" --clobber; done   # un fichier à la fois, relancer en cas d'échec
+gh release view v4.0.0 --json assets --jq '.assets | length'          # doit donner 20
+```
+Puis : retélécharger les 20 fichiers (`gh release download v4.0.0 -D <dossier>`) et comparer
+avec `RELEASES/SHA256SUMS.txt` et `SHA256SUMS-serveurs-renommes.txt` ; publier
+(`gh release edit v4.0.0 --draft=false --prerelease`) ; ajouter ici « 4.0.0 PUBLIÉE » ;
+commit et `git push origin main` (message avec `[skip ci]`) ; rapport final en français avec
+les quatre étiquettes (TESTÉ ET FONCTIONNEL / PARTIELLEMENT TESTÉ / NON VÉRIFIÉ / BLOQUÉ PAR
+UNE DÉPENDANCE EXTERNE).
+
 ## 4.0.0 — directive « AEGIS VERSION FINALE » (2026-12-06)
 
 **Terminé et testé sur le Mac** : moteur (V1–V6, stratégies personnelles, Strategy Studio,
@@ -16,10 +54,11 @@ limites : `KNOWN_LIMITATIONS.md` § 4.0 ; résultats : `TEST_REPORT.md` § 4.0.0
 - Commits : `2b4aa4c` (moteur), `58e2693` (thème, pause temporisée, assistant), `e04de38`
   (desktop), puis docs et version 4.0.0.
 
-**Publication** : voir la section « 4.0.0 PUBLIÉE » quand elle existe ; sinon reprendre :
-pousser `main` et l'étiquette `v4.0.0`, attendre la CI (installateurs Windows / Linux),
-construire les paquets macOS sur le Mac, remplir `RELEASES/`, créer la pré-version GitHub en
-brouillon avec les petits fichiers puis `gh release upload` un fichier à la fois.
+**Publication** : `main` (`296c1ed`) et l'étiquette `v4.0.0` poussés ; CI 47694793572 et
+47696398136 vertes sous Linux et Windows (382 tests chacune, installateurs installés et
+désinstallés, moteurs démarrés ; macOS refusé par GitHub : « cancelled »). Paquets macOS
+construits sur le Mac (dmg VALID, moteur embarqué 4.0.0 démarré). `RELEASES/` rempli
+(3.0.2 → `archive-3.0.2/`) ; pré-version GitHub `v4.0.0` : en brouillon, voir la note d'arrêt ci-dessus.
 
 **NON VÉRIFIÉ** : fenêtre native 4.0 et clics dans l'interface ; V1–V6 sur un vrai terminal ;
 aucun lancement RÉEL (consigne : jamais de compte réel).
