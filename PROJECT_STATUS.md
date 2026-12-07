@@ -1,5 +1,107 @@
 # AEGIS — État du projet et rapport de livraison
 
+## PROCHAINE SÉANCE — AEGIS V1, PHASE 3 : stratégie M1/M2 (note du 2026-12-07, 22 h 30 UTC)
+
+### Démarrage (dans cet ordre)
+
+1. `cd /Volumes/HIKSEMI/adonai3/adonai/aegis && git checkout aegis-v1` (branche locale, **non
+   poussée**, dernier commit de la phase 2 : `c5ee404` ; `main` = 4.1.0 inchangé).
+2. `./scripts/test.sh` → attendu **414 réussis, 0 échec**.
+3. Relire `docs/AUDIT_V1.md` (écarts 1 à 5 : c'est le cœur de la phase 3) et la directive
+   « AEGIS V1 » (§ 5 stratégie, § 6 entrées, § 7 protections, § 8 paramètres).
+
+### Périmètre de la phase 3 (logique + paramètres + moteur en observation, SANS ordre)
+
+L'envoi réel des ordres est la **phase 5** : en phase 3 le coureur V1 décide et explique
+(« entrerait BUY », « bloqué : 5 positions »), rien n'est envoyé.
+
+**A. Nouveau crate `crates/aegis-v1`** (logique pure, sans I/O, entièrement testée) :
+
+- `settings.rs` — `V1Settings` : `window_s` (5 ou 10, défaut **10**), `reentry_min` (défaut
+  **10**), `max_positions` (défaut **5**, 1..5), `tp_points`, `volume`, `symbol`,
+  `max_spread_points`, `max_daily_loss` (montant du compte), `max_total_volume`,
+  `stale_ms`, `mode` (`backtest` par défaut / `demo` / `real` verrouillé). `validate()` avec
+  messages en français ; `#[serde(default)]` partout pour ajouter des paramètres plus tard sans
+  casser l'ancien fichier ; enregistrement atomique (`.tmp` + rename) dans
+  `<data_dir>/v1-settings.json`, relu au démarrage.
+- `signal.rs` — évaluation **une seule fois par bougie M1**, au premier tick dont l'heure
+  (horloge du broker) ≥ ouverture M1 + `window_s` :
+  - M1 : bougie en formation (ouverture = Bid du premier tick réellement reçu dans la minute) ;
+    M2 : tranche paire de 2 min = M1 clôturée de la tranche + M1 en formation (réutiliser
+    `aegis_tick::color::forming_candle`, corps minimal 0) ; une minute absente → pas de signal
+    (« trou de données »), jamais d'invention.
+  - Vérifier que **chacune** a atteint sa fenêtre : M2 ouverte depuis ≥ `window_s` (vrai dès
+    que M1 l'est, puisque M2 s'ouvre avant ou en même temps : l'écrire et le tester quand même).
+  - Couleur : actuel > ouverture = verte, < = rouge, **= neutre** (pas de signal).
+  - Vertes/vertes → BUY ; rouges/rouges → SELL ; opposées ou neutre → rien, avec la raison.
+  - Pas de tick avant la fin de la minute → « fenêtre manquée », journalisé.
+  - Clé anti-doublon `(symbole, ouverture M1)` : un tick répété, une reconnexion ou un
+    redémarrage ne produit jamais une 2ᵉ évaluation/entrée pour la même minute (dernière clé
+    enregistrée sur disque).
+- `entry.rs` — décision d'entrée, à partir des positions **réellement ouvertes sur le compte**
+  (instantanés MT5 : commentaire = `cid` préfixé `v1-`) + ordres V1 envoyés non encore
+  confirmés :
+  - aucune position V1 ouverte → entrée sur signal ;
+  - positions ouvertes → nouvelle entrée seulement si ≥ `reentry_min` depuis la **dernière
+    entrée** et signal M1/M2 concordant ; règle répétable ; ne ferme **jamais** une position ;
+  - plafond `max_positions` strict (positions + en vol) ;
+  - protections globales : arrêt d'urgence, perte du jour, volume total, spread, données
+    périmées (âge du dernier tick à l'heure de réception), terminal déconnecté, trading non
+    autorisé par le compte ; chaque refus a sa raison.
+  - **Point d'interprétation à consigner dans DECISIONS.md** : « si les deux bougies sont
+    toujours dans le même sens » = M1 et M2 concordent entre elles (BUY ou SELL), lecture
+    littérale de la directive ; ne pas exiger le même sens que la position précédente sans
+    demande de l'utilisateur.
+- `state.rs` — dernière entrée, clé de la dernière minute évaluée, compteurs ; sérialisable.
+
+**B. Moteur (`crates/aegis-core/src/v1.rs`)** : coureur V1 appelé à chaque tick **en direct**
+accepté (jamais sur les ticks d'historique de la collecte) ; utilise les bougies du marché
+(`market.forming(symbol, M1)`, M1 clôturées) ; vue `v1` dans l'API (couleur M1/M2, compte à
+rebours de la fenêtre, signal, sens du prochain trade, délai avant la prochaine entrée
+autorisée, positions V1 comptées, dernières décisions expliquées) ; commandes
+`v1_settings_get` / `v1_settings_set` (validation, enregistrement, historique). Mode MONITOR :
+décisions seulement.
+
+**C. À préparer pour la phase 5 (noter, ne pas brancher)** : le moteur de risque refuse
+`sl = 0` (`aegis-risk/src/engine.rs` l. 602) et la garde « stop manquant » réinstalle ou ferme
+toute position sans stop (`aegis-risk/src/protection.rs`, `aegis-core/src/guardian.rs`
+`guard_positions`) → il faudra un chemin d'ordre V1 dédié dans `aegis-execution` (enregistrer
+l'ordre `v1-…` en base **avant** l'envoi, comme `submit_entry` l. 167) et une **exemption
+explicite et journalisée** de la garde pour les seules positions `v1-`. Ne pas toucher à
+`m1m2_color` (4.1, évalue à chaque tick) : la V1 est un circuit séparé.
+
+### Tests à écrire (directive § 11, cas 5 à 12)
+
+BUY ; SELL ; opposées → rien ; neutre → rien ; fenêtre 5 s et 10 s respectées (aucune
+évaluation avant, une seule après ; M1 et M2 ouvertes à des instants différents : minute
+impaire) ; trou de données → rien ; nouvelle entrée à 10 min si concordance, rien si
+discordance, rien avant 10 min, règle répétée ; 6ᵉ position bloquée (positions comptées
+depuis l'instantané du compte, pas la mémoire) ; aucun doublon (tick répété, reconnexion,
+redémarrage du moteur) ; paramètres enregistrés, relus après redémarrage, valeurs invalides
+refusées ; arrêt d'urgence, spread, données périmées, déconnexion → entrée bloquée avec
+raison. Un e2e moteur + simulateur (`aegis-core/tests/v1.rs`) avec un script de prix qui
+produit vertes/vertes puis rouges/rouges.
+
+### Ensuite
+
+Phase 4 : backtest V1 sur les ticks archivés (186 967 ticks EURUSD dans
+`data-demo-mac/ticks/`, 24 h du 2026-12-06 19:30 au 2026-12-07 19:53 UTC, dont 306 doublons
+éliminés à la lecture) — même code `aegis-v1` rejoué tick par tick, spread réel, commission,
+5 positions, TP seul, rapport « données insuffisantes » si besoin.
+
+### Rappels pratiques
+
+- Essai réel : `./target/debug/aegisd --config config/aegis-demo-mac.toml run` (MONITOR, port
+  7880, API 7881, jeton `data-demo-mac/api.token`) puis `open -a "MetaTrader 5"` (compte démo
+  enregistré, EA 1.33 déjà sur le graphique EURUSD). **Arrêt : `pkill -INT -x aegisd`** (pas
+  `-f`, qui tue aussi le shell). `aegisd` n'a pas d'option `--version` (elle démarre un moteur).
+- Connecteur 1.33 compilé : `wine metaeditor64.exe /portable /compile:"MQL5\Experts\AEGIS\AegisConnector.mq5" /log`
+  depuis le dossier de données MT5 (voir `docs/MT5_GUIDE.md`).
+- À surveiller : échecs e2e parallèles non expliqués le 2026-12-07 (21:58–22:05, puis 11/11
+  réussis) — si cela revient, garder la sortie complète (`cargo test -p aegis-core --test e2e`).
+- Jamais de compte réel. Rapport final en français avec TESTÉ ET FONCTIONNEL / PARTIELLEMENT
+  TESTÉ / NON VÉRIFIÉ / BLOQUÉ PAR UNE DÉPENDANCE EXTERNE.
+
 ## AEGIS V1 — directive « première version fonctionnelle » (2026-12-07, soir)
 
 Plan en 6 phases : `docs/AUDIT_V1.md` (audit fait avant toute modification).
