@@ -132,6 +132,9 @@ pub enum Command {
     TickLab { action: String },
     /// Ask the terminal for the last `hours` of ticks (CopyTicksRange), archived on arrival.
     CollectTickHistory { symbol: String, hours: i64 },
+    /// AEGIS V1: collect again the last `hours` of tick history (only the periods the archive
+    /// does not hold; connector 1.33+).
+    CollectHistory { symbol: String, hours: i64 },
     /// News Intelligence: query the sources now (each within its own rate limit).
     NewsRefresh,
     // ---- Strategy Studio
@@ -299,7 +302,13 @@ impl Engine {
             }
             Command::TickModelRollback { data_origin } => self.cmd_tick_rollback(&data_origin).await,
             Command::TickLab { action } => self.cmd_ticklab(&action),
-            Command::CollectTickHistory { symbol, hours } => self.cmd_collect_ticks(&symbol, hours),
+            Command::CollectTickHistory { symbol, hours } => {
+                // With connector 1.33+ the history goes through the V1 collector (archived only,
+                // never analysed live); older connectors keep the 3.0 behaviour.
+                let modern = self.conn.as_ref().is_some_and(|c| crate::collect::history_protocol(c.info.terminal, &c.info.build));
+                if modern { self.cmd_collect_history(&symbol, hours) } else { self.cmd_collect_ticks(&symbol, hours) }
+            }
+            Command::CollectHistory { symbol, hours } => self.cmd_collect_history(&symbol, hours),
             Command::NewsRefresh => self.cmd_news_refresh(),
             Command::StrategySave { id, name, base, params, note } => self.cmd_strategy_save(id, name, base, params, note, "user").await,
             Command::StrategyDuplicate { id, name } => self.cmd_strategy_duplicate(&id, name).await,

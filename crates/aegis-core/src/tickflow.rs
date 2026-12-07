@@ -169,10 +169,17 @@ pub struct TickTotals {
     pub entries_sent: u64,
     pub exits_sent: u64,
     pub experiences: u64,
+    /// History ticks (AEGIS V1 collection) that matched no request in flight, or invalid.
+    #[serde(default)]
+    pub history_ignored: u64,
 }
 
 pub(crate) enum LabMsg {
     Tick(String, f64, RichTick),
+    /// AEGIS V1: complete answer of the terminal for `[from, to]` (history collection).
+    History { symbol: String, point: f64, rid: u64, from: TimestampMs, to: TimestampMs, ticks: Vec<RichTick> },
+    /// AEGIS V1: what the archive holds for `symbol` over `[from, to]`.
+    Coverage { symbol: String, from: TimestampMs, to: TimestampMs, join_ms: i64 },
     Flush,
     Verify,
     Retention(i64),
@@ -180,6 +187,9 @@ pub(crate) enum LabMsg {
 
 pub(crate) enum LabEvent {
     Written(BatchMeta),
+    /// `(ticks received, ticks archived, ticks already archived)` or the error.
+    HistoryStored { symbol: String, rid: u64, from: TimestampMs, to: TimestampMs, result: Result<(u64, u64, u64), String> },
+    Coverage(aegis_ticklab::Coverage),
     Failed(String),
     Stats(LabStats, usize),
     Verified(VerifyReport),
@@ -190,6 +200,21 @@ pub(crate) struct LabHandle {
     pub tx: std::sync::mpsc::SyncSender<LabMsg>,
     pub rx: std::sync::Mutex<std::sync::mpsc::Receiver<LabEvent>>,
     pub root: std::path::PathBuf,
+}
+
+/// Write every tick waiting in the batcher (kept in memory again if the write fails).
+fn flush_pending(lab: &mut TickLab, batcher: &mut Batcher, tx_out: &std::sync::mpsc::Sender<LabEvent>, now: TimestampMs) {
+    for (sym, point, ticks) in batcher.due(now, true) {
+        match lab.write_batch(&sym, point, &ticks, now) {
+            Ok(m) => {
+                let _ = tx_out.send(LabEvent::Written(m));
+            }
+            Err(e) => {
+                let _ = tx_out.send(LabEvent::Failed(e.to_string()));
+                batcher.restore(&sym, point, ticks, now);
+            }
+        }
+    }
 }
 
 /// Dedicated writer thread: batching, compression, read-back verification.
@@ -212,6 +237,27 @@ fn spawn_lab(root: std::path::PathBuf, cfg: LabConfig) -> Result<LabHandle, Stri
                 let disconnected = matches!(msg, Err(std::sync::mpsc::RecvTimeoutError::Disconnected));
                 match msg {
                     Ok(LabMsg::Tick(sym, point, t)) => batcher.push(&sym, point, t, now),
+                    Ok(LabMsg::History { symbol, point, rid, from, to, ticks }) => {
+                        // Live ticks still in memory are written first: the history is then
+                        // compared with everything archived, so nothing is stored twice.
+                        flush_pending(&mut lab, &mut batcher, &tx_out, now);
+                        let received = ticks.len() as u64;
+                        let result = match lab.store_history(&symbol, point, from, to, &ticks, batcher.cfg.batch_ticks, now) {
+                            Ok((written, skipped)) => {
+                                let stored = written.iter().map(|m| m.count).sum::<u64>();
+                                for m in written {
+                                    let _ = tx_out.send(LabEvent::Written(m));
+                                }
+                                Ok((received, stored, skipped))
+                            }
+                            Err(e) => Err(e.to_string()),
+                        };
+                        let _ = tx_out.send(LabEvent::HistoryStored { symbol, rid, from, to, result });
+                    }
+                    Ok(LabMsg::Coverage { symbol, from, to, join_ms }) => {
+                        flush_pending(&mut lab, &mut batcher, &tx_out, now);
+                        let _ = tx_out.send(LabEvent::Coverage(lab.coverage(&symbol, from, to, join_ms)));
+                    }
                     Ok(LabMsg::Flush) => flush_all = true,
                     Ok(LabMsg::Verify) => {
                         let r = lab.verify_all(now);
@@ -529,7 +575,9 @@ impl Engine {
             SeqOutcome::Late(t) => (t, false),
             SeqOutcome::Duplicate | SeqOutcome::Rejected(_) => {
                 for r in recovery {
-                    let _ = self.send_raw_pub(aegis_protocol::Body::TickReq { symbol: symbol.to_string(), from: r.from_ms, to: r.to_ms });
+                    if !self.collect_recovery(symbol, r.from_ms, r.to_ms) {
+                        let _ = self.send_raw_pub(aegis_protocol::Body::TickReq { symbol: symbol.to_string(), from: r.from_ms, to: r.to_ms, rid: 0 });
+                    }
                 }
                 return;
             }
@@ -541,7 +589,13 @@ impl Engine {
             }
         }
         for r in recovery {
-            if self.send_raw_pub(aegis_protocol::Body::TickReq { symbol: symbol.to_string(), from: r.from_ms, to: r.to_ms }).is_ok() {
+            // AEGIS V1 (connector 1.33): the hole is filled by the history collector (complete
+            // answer checked, archived without duplicate, never analysed live).
+            if self.collect_recovery(symbol, r.from_ms, r.to_ms) {
+                self.log("warn", "tick", format!("{symbol}: ticks manquants entre {} et {}: plage confiée à la collecte de l'historique", format_ts(r.from_ms), format_ts(r.to_ms)));
+                continue;
+            }
+            if self.send_raw_pub(aegis_protocol::Body::TickReq { symbol: symbol.to_string(), from: r.from_ms, to: r.to_ms, rid: 0 }).is_ok() {
                 self.log("warn", "tick", format!("{symbol}: ticks manquants entre {} et {}: récupération demandée au terminal", format_ts(r.from_ms), format_ts(r.to_ms)));
             }
         }
@@ -1069,6 +1123,8 @@ impl Engine {
                     }
                     self.tick.lab_last_error = Some(e);
                 }
+                LabEvent::HistoryStored { symbol, rid, from, to, result } => self.collect_on_stored(&symbol, rid, from, to, result),
+                LabEvent::Coverage(c) => self.collect_on_coverage(c),
                 LabEvent::Stats(s, pending) => {
                     self.tick.lab_stats = s;
                     self.tick.lab_pending = pending;
@@ -1261,7 +1317,7 @@ impl Engine {
         let mut n = 0;
         for h in (0..hours).rev() {
             let to = now - h * 3_600_000;
-            self.send_raw_pub(aegis_protocol::Body::TickReq { symbol: symbol.into(), from: to - 3_600_000, to })?;
+            self.send_raw_pub(aegis_protocol::Body::TickReq { symbol: symbol.into(), from: to - 3_600_000, to, rid: 0 })?;
             n += 1;
         }
         Ok(format!("{n} demande(s) d'historique de ticks envoyée(s) pour {symbol}: les ticks reçus sont archivés"))

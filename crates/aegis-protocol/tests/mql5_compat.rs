@@ -160,7 +160,7 @@ fn protocol_1_3_rich_ticks_and_tick_recovery() {
     assert!(matches!(s.open(&mql5_frame(&key, 3, "sid-13", old), NOW).unwrap().body, Body::Tick { tseq: 0, flags: 0, rec: false, .. }));
     // tick_req carries what HandleFrame() reads: symbol, from, to (integers).
     let mut e = Session::new("sid-e".into(), key, 30_000);
-    let line = e.seal(Body::TickReq { symbol: "XAUUSD".into(), from: NOW - 2_000, to: NOW }, NOW).unwrap();
+    let line = e.seal(Body::TickReq { symbol: "XAUUSD".into(), from: NOW - 2_000, to: NOW, rid: 0 }, NOW).unwrap();
     let v: serde_json::Value = serde_json::from_str(&line[65..]).unwrap();
     assert_eq!((v["t"].as_str(), v["symbol"].as_str(), v["from"].as_i64(), v["to"].as_i64()), (Some("tick_req"), Some("XAUUSD"), Some(NOW - 2_000), Some(NOW)));
 }
@@ -179,4 +179,38 @@ fn link_probe_round_trip_matches_the_connector() {
     assert_eq!(b, Body::Pong { pid: 7 });
     let mq5 = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../mt5/AegisConnector.mq5"));
     assert!(mq5.contains(r#"type == "ping""#) && mq5.contains(r#"JStr("t", "pong") + "," + JInt("pid", pid)"#), "connector must answer ping with pong");
+}
+
+/// Protocol 1.5 (connector 1.33, AEGIS V1): a history request carries `rid`; the connector's
+/// ticks echo it (appended last by SendTick) and the answer ends with `tick_range_end`
+/// (exactly what SendRangeEnd() writes). Without `rid` the frames are those of 1.3/1.4.
+#[test]
+fn protocol_1_5_history_requests_and_range_end() {
+    let key = derive_session_key(PSK, "client-nonce-0001", "server-nonce-0001");
+    let mut e = Session::new("sid-h".into(), key.clone(), 30_000);
+    let line = e.seal(Body::TickReq { symbol: "EURUSD".into(), from: NOW - 3_600_000, to: NOW - 1, rid: 12 }, NOW).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&line[65..]).unwrap();
+    assert_eq!(v["rid"].as_i64(), Some(12));
+    assert!(v.as_object().unwrap().values().all(|x| !x.is_object() && !x.is_array()));
+    // Gap recovery keeps the 1.3 frame: no `rid` key at all (older connectors are unchanged).
+    let line = e.seal(Body::TickReq { symbol: "EURUSD".into(), from: NOW - 2_000, to: NOW, rid: 0 }, NOW).unwrap();
+    assert!(!line.contains("\"rid\""));
+
+    let mut s = Session::new("sid-15".into(), key.clone(), 30_000);
+    let tick = r#""t":"tick","symbol":"EURUSD","time":1799999999500,"bid":1.08527,"ask":1.08539,"last":0.00000,"vol":0.00000000,"flags":6,"tseq":0,"rec":true,"rid":12"#;
+    assert!(matches!(s.open(&mql5_frame(&key, 1, "sid-15", tick), NOW).unwrap().body, Body::Tick { rid: 12, rec: true, tseq: 0, .. }));
+    let end = r#""t":"tick_range_end","symbol":"EURUSD","rid":12,"from":1799996400000,"to":1799999999999,"count":1,"error":"""#;
+    match s.open(&mql5_frame(&key, 2, "sid-15", end), NOW).unwrap().body {
+        Body::TickRangeEnd { symbol, rid, from, to, count, error } => {
+            assert_eq!((symbol.as_str(), rid, from, to, count, error.as_str()), ("EURUSD", 12, 1_799_996_400_000, 1_799_999_999_999, 1, ""));
+        }
+        b => panic!("{b:?}"),
+    }
+    let err = r#""t":"tick_range_end","symbol":"EURUSD","rid":13,"from":1799996400000,"to":1799999999999,"count":0,"error":"CopyTicksRange failed, error 4401""#;
+    assert!(matches!(s.open(&mql5_frame(&key, 3, "sid-15", err), NOW).unwrap().body, Body::TickRangeEnd { count: 0, ref error, .. } if error.contains("4401")));
+    // An M2 bar (PERIOD_M2, 1.33) is an ordinary bar frame.
+    let bar = r#""t":"bar","symbol":"EURUSD","tf":"M2","time":1799999880000,"open":1.08500,"high":1.08530,"low":1.08490,"close":1.08520,"volume":120,"spread":12.0,"last":true"#;
+    let b = s.open(&mql5_frame(&key, 4, "sid-15", bar), NOW).unwrap().body;
+    let (_, tf, c, last) = b.to_candle().expect("M2 bar");
+    assert_eq!((tf, c.open_ts, last), (aegis_types::Timeframe::M2, 1_799_999_880_000, true));
 }

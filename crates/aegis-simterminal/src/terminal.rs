@@ -40,6 +40,12 @@ pub struct SimTerminalConfig {
     /// Start with the price feed paused (`SimControl::PauseTicks(false)` starts it): lets a test
     /// arm the engine before the scripted move begins, whatever the machine's speed.
     pub start_paused: bool,
+    /// Ticks (time UTC ms, bid, ask) the "terminal" already holds before the connection, served
+    /// to history requests like `CopyTicksRange` (AEGIS V1 first-connection collection).
+    pub tick_archive: Vec<(i64, f64, f64)>,
+    /// Answer history requests like connector 1.33 (`rid` echoed, `tick_range_end`). `false`
+    /// behaves like connector 1.32 (no end frame), to test the engine's fallback.
+    pub history_protocol: bool,
 }
 
 impl SimTerminalConfig {
@@ -54,6 +60,8 @@ impl SimTerminalConfig {
             spread_points: 10.0,
             history: Vec::new(),
             start_paused: false,
+            tick_archive: Vec::new(),
+            history_protocol: true,
         }
     }
 
@@ -148,7 +156,7 @@ async fn run(cfg: SimTerminalConfig, mut control: mpsc::Receiver<SimControl>) ->
         login: cfg.broker.login,
         server: cfg.broker.server.clone(),
         trade_mode: cfg.broker.trade_mode,
-        build: "aegis-simterminal".into(),
+        build: if cfg.history_protocol { "aegis-simterminal (protocol 1.5)".into() } else { "aegis-simterminal (protocol 1.4)".into() },
     };
     let mut session: Session = {
         let (hello, nonce) = match client_hello(&cfg.psk, &info, now_ms()) {
@@ -244,7 +252,7 @@ async fn run(cfg: SimTerminalConfig, mut control: mpsc::Receiver<SimControl>) ->
                 if drop_ticks > 0 {
                     drop_ticks -= 1;
                 } else {
-                    send!(Body::Tick { symbol: SIM_SYMBOL.into(), time: sim_time, bid, ask, last: 0.0, vol: 0.0, flags: 6, tseq: ticks, rec: false });
+                    send!(Body::Tick { symbol: SIM_SYMBOL.into(), time: sim_time, bid, ask, last: 0.0, vol: 0.0, flags: 6, tseq: ticks, rec: false, rid: 0 });
                 }
                 for d in &deals {
                     send!(Body::from_deal(d));
@@ -315,10 +323,22 @@ async fn run(cfg: SimTerminalConfig, mut control: mpsc::Receiver<SimControl>) ->
                             });
                         }
                     }
-                    Body::TickReq { symbol, from, to } if symbol == SIM_SYMBOL => {
-                        let found: Vec<(i64, f64, f64)> = tick_history.iter().filter(|(t, _, _)| *t >= from && *t <= to).copied().collect();
+                    Body::TickReq { symbol, from, to, rid } if symbol == SIM_SYMBOL => {
+                        let mut found: Vec<(i64, f64, f64)> = cfg
+                            .tick_archive
+                            .iter()
+                            .chain(tick_history.iter())
+                            .filter(|(t, _, _)| *t >= from && *t <= to)
+                            .copied()
+                            .collect();
+                        found.sort_by_key(|x| x.0);
+                        let rid = if cfg.history_protocol { rid } else { 0 };
+                        let count = found.len() as u64;
                         for (time, bid, ask) in found {
-                            send!(Body::Tick { symbol: symbol.clone(), time, bid, ask, last: 0.0, vol: 0.0, flags: 6, tseq: 0, rec: true });
+                            send!(Body::Tick { symbol: symbol.clone(), time, bid, ask, last: 0.0, vol: 0.0, flags: 6, tseq: 0, rec: true, rid });
+                        }
+                        if rid > 0 {
+                            send!(Body::TickRangeEnd { symbol: symbol.clone(), rid, from, to, count, error: String::new() });
                         }
                     }
                     // Same answer as connector 1.32: echo the probe at once.

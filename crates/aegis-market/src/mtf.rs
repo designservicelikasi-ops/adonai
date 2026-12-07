@@ -28,7 +28,7 @@ impl TfRole {
             Timeframe::H1 | Timeframe::M30 => TfRole::Structure,
             Timeframe::M15 => TfRole::Confirmation,
             Timeframe::M5 => TfRole::Setup,
-            Timeframe::M1 => TfRole::Trigger,
+            Timeframe::M1 | Timeframe::M2 => TfRole::Trigger,
         }
     }
     pub fn label(self) -> &'static str {

@@ -70,7 +70,15 @@ pub enum Body {
         /// Protocol 1.3: true when re-read with `CopyTicksRange` after a `tick_req`.
         #[serde(default)]
         rec: bool,
+        /// Protocol 1.5 (connector 1.33): the `rid` of the history request this tick answers
+        /// (0 = live tick or gap recovery). Such ticks are history: archived, never analysed live.
+        #[serde(default, skip_serializing_if = "is_zero")]
+        rid: u64,
     },
+    /// Protocol 1.5 (connector 1.33): end of the answer to a `tick_req` that carried a `rid`.
+    /// `count` = ticks sent for it; `error` empty when `CopyTicksRange` succeeded (0 ticks is a
+    /// valid answer: the terminal has no tick in that range).
+    TickRangeEnd { symbol: String, rid: u64, from: TimestampMs, to: TimestampMs, count: u64, #[serde(default)] error: String },
     Account {
         login: i64, server: String, currency: String, balance: f64, equity: f64, margin: f64,
         margin_free: f64, leverage: i64, trade_mode: AccountTradeMode, trade_allowed: bool,
@@ -121,7 +129,17 @@ pub enum Body {
     HistoryReq { symbol: String, tf: String, count: u32 },
     /// Protocol 1.3: ask the connector to re-send the ticks of `[from, to]` (engine UTC ms),
     /// read with `CopyTicksRange`, flagged `rec`.
-    TickReq { symbol: String, from: TimestampMs, to: TimestampMs },
+    TickReq {
+        symbol: String, from: TimestampMs, to: TimestampMs,
+        /// Protocol 1.5: history request id (0 = gap recovery, as in 1.3). With a `rid`, connector
+        /// 1.33 tags the ticks with it and closes the answer with `tick_range_end`.
+        #[serde(default, skip_serializing_if = "is_zero")]
+        rid: u64,
+    },
+}
+
+fn is_zero(v: &u64) -> bool {
+    *v == 0
 }
 
 fn ok_symbol(s: &str) -> Result<(), String> {
@@ -163,6 +181,7 @@ impl Body {
             Body::Error { .. } => "error",
             Body::Spec { .. } => "spec",
             Body::Tick { .. } => "tick",
+            Body::TickRangeEnd { .. } => "tick_range_end",
             Body::Account { .. } => "account",
             Body::Pos { .. } => "pos",
             Body::Ord { .. } => "ord",
@@ -282,7 +301,13 @@ impl Body {
                 if *count == 0 || *count > 100_000 { return Err("count out of range".into()); }
                 Ok(())
             }
-            Body::TickReq { symbol, from, to } => {
+            Body::TickRangeEnd { symbol, from, to, error, .. } => {
+                ok_symbol(symbol)?;
+                ok_text("error", error, 200)?;
+                if *from <= 0 || to < from { return Err("tick range invalid".into()); }
+                Ok(())
+            }
+            Body::TickReq { symbol, from, to, .. } => {
                 ok_symbol(symbol)?;
                 if *from <= 0 || to < from || to - from > 86_400_000 { return Err("tick range invalid (max 24 h)".into()); }
                 Ok(())

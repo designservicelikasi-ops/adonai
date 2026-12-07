@@ -5,7 +5,7 @@ const PSK: &[u8] = b"0123456789abcdef0123456789abcdef";
 const NOW: i64 = 1_800_000_000_000;
 
 fn tick() -> Body {
-    Body::Tick { symbol: "EURUSD".into(), time: NOW, bid: 1.1, ask: 1.1001, last: 0.0, vol: 0.0, flags: 6, tseq: 1, rec: false }
+    Body::Tick { symbol: "EURUSD".into(), time: NOW, bid: 1.1, ask: 1.1001, last: 0.0, vol: 0.0, flags: 6, tseq: 1, rec: false, rid: 0 }
 }
 
 fn order() -> Body {
@@ -67,7 +67,7 @@ fn every_message_type_roundtrips() {
         Body::Bar { symbol: "EURUSD".into(), tf: "M15".into(), time: NOW, open: 1.1, high: 1.2, low: 1.0, close: 1.15, volume: 3, spread: 12.0, last: true },
         order(),
         Body::HistoryReq { symbol: "EURUSD".into(), tf: "M15".into(), count: 500 },
-        Body::TickReq { symbol: "EURUSD".into(), from: NOW - 5_000, to: NOW },
+        Body::TickReq { symbol: "EURUSD".into(), from: NOW - 5_000, to: NOW, rid: 0 },
     ];
     let (mut a, mut b) = pair();
     for body in bodies {
@@ -168,12 +168,12 @@ fn version_size_and_content_validation() {
 
     // Authentic but invalid content is still refused.
     let bad = [
-        Body::Tick { symbol: "EURUSD".into(), time: NOW, bid: 1.2, ask: 1.1, last: 0.0, vol: 0.0, flags: 0, tseq: 0, rec: false },
-        Body::Tick { symbol: "EURUSD\";DROP".into(), time: NOW, bid: 1.1, ask: 1.2, last: 0.0, vol: 0.0, flags: 0, tseq: 0, rec: false },
-        Body::Tick { symbol: "EURUSD".into(), time: NOW, bid: -1.0, ask: 1.2, last: 0.0, vol: 0.0, flags: 0, tseq: 0, rec: false },
-        Body::Tick { symbol: "EURUSD".into(), time: NOW, bid: 1.1, ask: 1.2, last: 0.0, vol: -1.0, flags: 0, tseq: 0, rec: false },
-        Body::TickReq { symbol: "EURUSD".into(), from: NOW, to: NOW - 1 },
-        Body::TickReq { symbol: "EURUSD".into(), from: NOW, to: NOW + 2 * 86_400_000 },
+        Body::Tick { symbol: "EURUSD".into(), time: NOW, bid: 1.2, ask: 1.1, last: 0.0, vol: 0.0, flags: 0, tseq: 0, rec: false, rid: 0 },
+        Body::Tick { symbol: "EURUSD\";DROP".into(), time: NOW, bid: 1.1, ask: 1.2, last: 0.0, vol: 0.0, flags: 0, tseq: 0, rec: false, rid: 0 },
+        Body::Tick { symbol: "EURUSD".into(), time: NOW, bid: -1.0, ask: 1.2, last: 0.0, vol: 0.0, flags: 0, tseq: 0, rec: false, rid: 0 },
+        Body::Tick { symbol: "EURUSD".into(), time: NOW, bid: 1.1, ask: 1.2, last: 0.0, vol: -1.0, flags: 0, tseq: 0, rec: false, rid: 0 },
+        Body::TickReq { symbol: "EURUSD".into(), from: NOW, to: NOW - 1, rid: 0 },
+        Body::TickReq { symbol: "EURUSD".into(), from: NOW, to: NOW + 2 * 86_400_000, rid: 0 },
         Body::Bar { symbol: "EURUSD".into(), tf: "M7".into(), time: NOW, open: 1.0, high: 1.0, low: 1.0, close: 1.0, volume: 1, spread: 0.0, last: false },
         Body::Result { cid: "".into(), ok: true, retcode: 0, ticket: 0, price: 0.0, volume: 0.0, msg: "".into(), broker_us: 0 },
         Body::HistoryReq { symbol: "EURUSD".into(), tf: "M1".into(), count: 0 },

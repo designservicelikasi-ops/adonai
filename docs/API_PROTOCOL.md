@@ -75,3 +75,20 @@ curl -sk -H "Authorization: Bearer $TOKEN" https://127.0.0.1:7879/api/v1/summary
 curl -sk -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
      -d '{"type":"verify_audit"}' https://127.0.0.1:7879/api/v1/command
 ```
+
+## Protocole 1.5 (connecteur 1.33, AEGIS V1)
+
+Ajouts compatibles (un connecteur plus ancien ignore les nouveaux champs) :
+
+| Trame | Sens | Champs | Rôle |
+|---|---|---|---|
+| `tick_req` | moteur → connecteur | `symbol`, `from`, `to` (UTC ms), **`rid`** (absent = récupération d'un trou, comme en 1.3) | demande d'historique de ticks (`CopyTicksRange`, 24 h maximum) |
+| `tick` | connecteur → moteur | champs 1.3 + **`rid`** quand le tick répond à une demande d'historique | le moteur l'archive sans l'analyser en direct |
+| `tick_range_end` | connecteur → moteur | `symbol`, `rid`, `from`, `to`, `count`, `error` | fin de réponse ; `count` = ticks envoyés ; `error` non vide si `CopyTicksRange` a échoué |
+| `history_req` / `bar` | — | `tf` peut valoir **`M2`** | bougies de deux minutes (AEGIS V1) |
+
+Lecture : `GET /api/v1/view/collect` (état de la collecte par instrument, couverture de
+l'archive, bougies M1/M2). Commande : `POST /api/v1/command`
+`{"type":"collect_history","args":{"symbol":"EURUSD","hours":24}}` (1 à 168 h ; seules les
+périodes absentes de l'archive sont demandées).
+

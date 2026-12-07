@@ -1,7 +1,29 @@
-# Limites connues (4.1)
+# Limites connues (4.1 + AEGIS V1 phase 2)
 
 Cette liste est volontairement complète. Rien ici n'est caché ailleurs. Les limites propres à
 AEGIS 3.0 viennent d'abord ; celles de 0.3 qui restent valables suivent.
+
+## AEGIS V1 — phase 2 (collecte des données) : limites
+
+1. **Profondeur d'historique = celle du broker.** Le moteur demande `collect.history_hours`
+   (24 h par défaut, 168 h maximum) ; ce que le terminal n'a pas est enregistré comme plage
+   vide confirmée et affiché comme tel, jamais complété.
+2. **Connecteur 1.33 requis** pour la collecte automatique. Avec la 1.32 ou plus ancien, elle
+   n'est pas lancée (raison affichée) ; la collecte en direct et la récupération des trous de
+   la 3.0 continuent.
+3. **306 ticks en double** dans l'archive de l'essai Mac (`data-demo-mac/ticks/EURUSD`), écrits
+   par la première version de la phase 2 pendant l'essai réel du 2026-12-07 (défaut corrigé
+   ensuite : vidage de la mémoire tampon avant chaque historique, trous confiés au
+   collecteur). Ils sont **comptés** dans la couverture (`duplicates`) et **éliminés à la
+   lecture** (`read_range`) ; ils ne sont pas supprimés du disque (aucune réécriture d'archive
+   vérifiée n'est faite sans demande).
+4. **Trous des bougies M1/M2** : le compte inclut les week-ends et fermetures du marché (les
+   heures de cotation de l'instrument ne sont pas connues du moteur) ; les plus grands trous
+   sont listés avec leurs dates pour que l'utilisateur juge.
+5. **Windows natif : NON VÉRIFIÉ** pour le connecteur 1.33 (compilé et exécuté sous Wine sur
+   le Mac seulement).
+6. Le seuil `collect.join_s` (10 s) : un silence plus court entre deux lots d'archive n'est
+   pas redemandé ; un silence plus long l'est une fois puis reste confirmé (vide ou non).
 
 ## AEGIS 4.1 — non vérifié
 

@@ -283,6 +283,87 @@ pub struct VerifyReport {
 pub struct TickLab {
     root: PathBuf,
     index: Vec<BatchMeta>,
+    /// Ranges the terminal answered completely (history collection), per symbol. A range with
+    /// 0 ticks is a fact too: the terminal has nothing there (week-end, broker depth).
+    confirmed: BTreeMap<String, Vec<ConfirmedRange>>,
+}
+
+/// File (per symbol directory) holding the ranges confirmed by the terminal.
+pub const COVERAGE_FILE: &str = "coverage.json";
+
+/// A time range `[from, to]` the terminal answered completely (`CopyTicksRange` succeeded).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConfirmedRange {
+    pub from: TimestampMs,
+    pub to: TimestampMs,
+    /// Ticks the terminal returned for it (before removing those already archived).
+    pub count: u64,
+    pub confirmed_ms: TimestampMs,
+}
+
+/// What the archive holds for one symbol over a window: periods covered (archived ticks or
+/// ranges the terminal confirmed) and periods missing. Nothing here is estimated.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Coverage {
+    pub symbol: String,
+    pub from: TimestampMs,
+    pub to: TimestampMs,
+    /// Covered periods (merged when separated by at most `join_ms`).
+    pub covered: Vec<(TimestampMs, TimestampMs)>,
+    /// Periods of the window that nothing covers.
+    pub missing: Vec<(TimestampMs, TimestampMs)>,
+    /// Confirmed by the terminal with 0 ticks (no data at the broker for that range).
+    pub empty: Vec<(TimestampMs, TimestampMs)>,
+    pub covered_ms: i64,
+    pub missing_ms: i64,
+    /// Ticks of the batches that overlap the window (a batch on the edge counts entirely).
+    pub batch_ticks: u64,
+    /// Ticks stored more than once in the window (same time, bid, ask, flags). Reads remove them
+    /// (`read_range`); counted here so that a duplicate is seen, never hidden.
+    pub duplicates: u64,
+    /// Batches of the window that could not be read back (corrupt or missing file).
+    pub unreadable: Vec<String>,
+    pub join_ms: i64,
+}
+
+/// Merge `[a, b]` intervals separated by at most `join` ms.
+pub fn merge_ranges(mut v: Vec<(TimestampMs, TimestampMs)>, join: i64) -> Vec<(TimestampMs, TimestampMs)> {
+    v.retain(|(a, b)| b >= a);
+    v.sort_unstable();
+    let mut out: Vec<(TimestampMs, TimestampMs)> = Vec::new();
+    for (a, b) in v {
+        match out.last_mut() {
+            Some(last) if a <= last.1.saturating_add(join) => last.1 = last.1.max(b),
+            _ => out.push((a, b)),
+        }
+    }
+    out
+}
+
+/// The parts of `[from, to]` not covered by `covered` (sorted, merged); pieces shorter than
+/// `min_ms` are ignored (the space between two consecutive ticks is not a hole).
+pub fn missing_ranges(covered: &[(TimestampMs, TimestampMs)], from: TimestampMs, to: TimestampMs, min_ms: i64) -> Vec<(TimestampMs, TimestampMs)> {
+    let mut out = Vec::new();
+    let mut cursor = from;
+    for (a, b) in covered {
+        if *b < cursor {
+            continue;
+        }
+        if *a > to {
+            break;
+        }
+        if *a > cursor && a - cursor > min_ms {
+            out.push((cursor, (*a - 1).min(to)));
+        }
+        cursor = cursor.max(b.saturating_add(1));
+        if cursor > to {
+            break;
+        }
+    }
+    if cursor <= to && to - cursor > min_ms {
+        out.push((cursor, to));
+    }
+    out
 }
 
 fn day_of(ts: TimestampMs) -> String {
@@ -312,7 +393,126 @@ impl TickLab {
             }
         }
         index.sort_by_key(|m: &BatchMeta| (m.symbol.clone(), m.first_ts));
-        Ok(TickLab { root: root.to_path_buf(), index })
+        let mut confirmed = BTreeMap::new();
+        for m in &index {
+            if confirmed.contains_key(&m.symbol) {
+                continue;
+            }
+            let f = root.join(safe_symbol(&m.symbol)).join(COVERAGE_FILE);
+            if let Ok(b) = std::fs::read(&f) {
+                if let Ok(v) = serde_json::from_slice::<Vec<ConfirmedRange>>(&b) {
+                    confirmed.insert(m.symbol.clone(), v);
+                }
+            }
+        }
+        // Symbols whose history answered only empty ranges have no batch: read every coverage file.
+        if let Ok(dirs) = std::fs::read_dir(root) {
+            for d in dirs.flatten() {
+                let f = d.path().join(COVERAGE_FILE);
+                if let Ok(b) = std::fs::read(&f) {
+                    if let Ok(v) = serde_json::from_slice::<Vec<ConfirmedRange>>(&b) {
+                        let name = d.file_name().to_string_lossy().to_string();
+                        let sym = index.iter().find(|m| safe_symbol(&m.symbol) == name).map(|m| m.symbol.clone()).unwrap_or(name);
+                        confirmed.entry(sym).or_insert(v);
+                    }
+                }
+            }
+        }
+        Ok(TickLab { root: root.to_path_buf(), index, confirmed })
+    }
+
+    /// Ranges the terminal confirmed for `symbol`.
+    pub fn confirmed(&self, symbol: &str) -> &[ConfirmedRange] {
+        self.confirmed.get(symbol).map(|v| v.as_slice()).unwrap_or(&[])
+    }
+
+    fn save_confirmed(&self, symbol: &str) -> Result<(), LabError> {
+        let dir = self.root.join(safe_symbol(symbol));
+        std::fs::create_dir_all(&dir)?;
+        let tmp = dir.join("coverage.json.tmp");
+        {
+            let mut f = std::fs::File::create(&tmp)?;
+            f.write_all(&serde_json::to_vec_pretty(self.confirmed(symbol)).map_err(|e| LabError::Io(e.to_string()))?)?;
+            f.sync_all()?;
+        }
+        std::fs::rename(&tmp, dir.join(COVERAGE_FILE))?;
+        Ok(())
+    }
+
+    /// Store the complete answer of the terminal for `[from, to]` (history collection): the
+    /// ticks of the range not yet archived are written (verified batches of at most
+    /// `max_batch` ticks), then the range is recorded as confirmed. Returns the batches written
+    /// and the number of ticks that were already archived (skipped, never duplicated).
+    #[allow(clippy::too_many_arguments)]
+    pub fn store_history(&mut self, symbol: &str, point: f64, from: TimestampMs, to: TimestampMs, ticks: &[RichTick], max_batch: usize, now: TimestampMs) -> Result<(Vec<BatchMeta>, u64), LabError> {
+        if to < from {
+            return Err(LabError::Io("plage vide".into()));
+        }
+        let received = ticks.len() as u64;
+        let mut fresh: Vec<RichTick> = ticks.iter().filter(|t| t.ts_ms >= from && t.ts_ms <= to).copied().collect();
+        fresh.sort_by_key(|t| t.ts_ms);
+        fresh.dedup_by(|a, b| a.ts_ms == b.ts_ms && a.bid == b.bid && a.ask == b.ask && a.flags == b.flags);
+        let existing = self.read_range(symbol, from, to)?;
+        let before = fresh.len();
+        if !existing.is_empty() {
+            // Prices compared on the point grid: the archive stores them as integer points.
+            let p = if point > 0.0 { point } else { 1e-5 };
+            let k = |t: &RichTick| (t.ts_ms, (t.bid / p).round() as i64, (t.ask / p).round() as i64, t.flags);
+            let known: std::collections::HashSet<(i64, i64, i64, u32)> = existing.iter().map(k).collect();
+            fresh.retain(|t| !known.contains(&k(t)));
+        }
+        let skipped = (before - fresh.len()) as u64;
+        let mut written = Vec::new();
+        for chunk in fresh.chunks(max_batch.max(1)) {
+            written.push(self.write_batch(symbol, point, chunk, now)?);
+        }
+        let v = self.confirmed.entry(symbol.to_string()).or_default();
+        v.push(ConfirmedRange { from, to, count: received, confirmed_ms: now });
+        v.sort_by_key(|r| r.from);
+        self.save_confirmed(symbol)?;
+        Ok((written, skipped))
+    }
+
+    /// Coverage of `symbol` over `[from, to]`: archived batches and confirmed ranges, merged
+    /// when separated by at most `join_ms`.
+    pub fn coverage(&self, symbol: &str, from: TimestampMs, to: TimestampMs, join_ms: i64) -> Coverage {
+        let in_window = |a: i64, b: i64| b >= from && a <= to;
+        let batches: Vec<&BatchMeta> = self.index.iter().filter(|m| m.symbol == symbol && in_window(m.first_ts, m.last_ts)).collect();
+        let mut parts: Vec<(i64, i64)> = batches.iter().map(|m| (m.first_ts.max(from), m.last_ts.min(to))).collect();
+        let conf: Vec<&ConfirmedRange> = self.confirmed(symbol).iter().filter(|r| in_window(r.from, r.to)).collect();
+        parts.extend(conf.iter().map(|r| (r.from.max(from), r.to.min(to))));
+        let covered = merge_ranges(parts, join_ms);
+        let missing = missing_ranges(&covered, from, to, join_ms);
+        let empty = merge_ranges(conf.iter().filter(|r| r.count == 0).map(|r| (r.from.max(from), r.to.min(to))).collect(), 0);
+        let (mut dup, mut unreadable) = (0u64, Vec::new());
+        let mut seen: std::collections::HashSet<(i64, i64, i64, u32)> = std::collections::HashSet::new();
+        for m in &batches {
+            match self.read_verified(m) {
+                Ok((_, point, ticks)) => {
+                    let p = if point > 0.0 { point } else { 1e-5 };
+                    for t in ticks.iter().filter(|t| t.ts_ms >= from && t.ts_ms <= to) {
+                        if !seen.insert((t.ts_ms, (t.bid / p).round() as i64, (t.ask / p).round() as i64, t.flags)) {
+                            dup += 1;
+                        }
+                    }
+                }
+                Err(e) => unreadable.push(format!("{}: {e}", m.id)),
+            }
+        }
+        Coverage {
+            symbol: symbol.to_string(),
+            from,
+            to,
+            covered_ms: covered.iter().map(|(a, b)| b - a + 1).sum(),
+            missing_ms: missing.iter().map(|(a, b)| b - a + 1).sum(),
+            covered,
+            missing,
+            empty,
+            batch_ticks: batches.iter().map(|m| m.count).sum(),
+            join_ms,
+            duplicates: dup,
+            unreadable,
+        }
     }
 
     pub fn root(&self) -> &Path {
@@ -480,6 +680,18 @@ impl TickLab {
                 let _ = std::fs::remove_file(manifest);
                 self.index.retain(|x| x.id != m.id || x.symbol != m.symbol);
                 removed += 1;
+            }
+        }
+        // Confirmed ranges older than the retention would claim data that is gone.
+        let syms: Vec<String> = self.confirmed.keys().cloned().collect();
+        for sym in syms {
+            let v = self.confirmed.get_mut(&sym).expect("key");
+            let n = v.len();
+            v.retain(|r| r.to >= cutoff);
+            if v.len() != n {
+                if let Err(e) = self.save_confirmed(&sym) {
+                    problems.push(format!("{sym}: couverture non réécrite ({e})"));
+                }
             }
         }
         (removed, problems)
@@ -656,5 +868,72 @@ mod tests {
         b.restore("EURUSD", 0.00001, late[0].2.clone(), 20_000);
         assert_eq!(b.pending(), 500);
         assert_eq!(b.due(20_001, true)[0].2.len(), 500);
+    }
+
+    #[test]
+    fn ranges_merge_and_holes_ignore_inter_tick_spaces() {
+        let m = merge_ranges(vec![(100, 200), (150, 300), (305, 400), (1_000, 1_100)], 10);
+        assert_eq!(m, vec![(100, 400), (1_000, 1_100)]);
+        // Window [0, 2000]: holes before 100, between 400 and 1000, after 1100.
+        assert_eq!(missing_ranges(&m, 0, 2_000, 10), vec![(0, 99), (401, 999), (1_101, 2_000)]);
+        // A gap shorter than `min_ms` is not a hole.
+        assert_eq!(missing_ranges(&m, 95, 1_105, 10), vec![(401, 999)]);
+        assert_eq!(missing_ranges(&[], 0, 50, 10), vec![(0, 50)]);
+    }
+
+    #[test]
+    fn history_is_stored_once_confirmed_and_survives_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let t0 = 1_800_000_000_000;
+        let all = ticks(1_000, t0); // ~137 s of ticks
+        let (from, to) = (t0, t0 + 999 * 137);
+        let mut lab = TickLab::open(dir.path()).unwrap();
+        // Live ticks already archived for the second half.
+        lab.write_batch("EURUSD", 0.00001, &all[500..], 1).unwrap();
+        // The terminal answers the whole range (with its first half and the archived half).
+        let (written, skipped) = lab.store_history("EURUSD", 0.00001, from, to, &all, 300, 2).unwrap();
+        assert_eq!(skipped, 500, "already archived ticks are not written twice");
+        assert_eq!(written.iter().map(|m| m.count).sum::<u64>(), 500);
+        assert_eq!(written.len(), 2, "batches of at most 300 ticks");
+        assert_eq!(lab.read_range("EURUSD", from, to).unwrap().len(), 1_000);
+        // An empty answer is a confirmed fact (no ticks at the broker there).
+        lab.store_history("EURUSD", 0.00001, to + 60_000, to + 120_000, &[], 300, 3).unwrap();
+        let c = lab.coverage("EURUSD", t0 - 60_000, to + 180_000, 5_000);
+        assert_eq!(c.covered, vec![(from, to), (to + 60_000, to + 120_000)]);
+        assert_eq!(c.missing, vec![(t0 - 60_000, from - 1), (to + 1, to + 59_999), (to + 120_001, to + 180_000)]);
+        assert_eq!(c.empty, vec![(to + 60_000, to + 120_000)]);
+        assert_eq!(c.batch_ticks, 1_000);
+        assert_eq!(c.duplicates, 0);
+        assert!(c.unreadable.is_empty());
+        // Reopen: batches and confirmed ranges are read back from disk.
+        let lab2 = TickLab::open(dir.path()).unwrap();
+        assert_eq!(lab2.confirmed("EURUSD").len(), 2);
+        assert_eq!(lab2.coverage("EURUSD", t0 - 60_000, to + 180_000, 5_000), c);
+        assert_eq!(lab2.batches().len(), 3, "coverage.json is not taken for a batch manifest");
+        // Storing the same range again writes nothing new.
+        let mut lab2 = lab2;
+        let (w, sk) = lab2.store_history("EURUSD", 0.00001, from, to, &all, 300, 4).unwrap();
+        assert!(w.is_empty());
+        assert_eq!(sk, 1_000);
+        // A live batch written twice (the situation the engine avoids) is counted, not hidden.
+        lab2.write_batch("EURUSD", 0.00001, &all[..10], 5).unwrap();
+        let c = lab2.coverage("EURUSD", t0 - 60_000, to + 180_000, 5_000);
+        assert_eq!(c.duplicates, 10);
+        assert_eq!(lab2.read_range("EURUSD", from, to).unwrap().len(), 1_000, "reads never return a duplicate");
+    }
+
+    #[test]
+    fn retention_forgets_confirmed_ranges_with_their_data() {
+        let dir = tempfile::tempdir().unwrap();
+        let day = 86_400_000;
+        let now = 1_800_000_000_000;
+        let mut lab = TickLab::open(dir.path()).unwrap();
+        let old = ticks(10, now - 10 * day);
+        lab.store_history("EURUSD", 0.00001, now - 10 * day, now - 10 * day + 10_000, &old, 100, now - 10 * day).unwrap();
+        lab.store_history("EURUSD", 0.00001, now - day, now - day + 10_000, &[], 100, now - day).unwrap();
+        let (removed, problems) = lab.apply_retention(5, now);
+        assert_eq!((removed, problems.len()), (1, 0));
+        assert_eq!(lab.confirmed("EURUSD").len(), 1);
+        assert_eq!(TickLab::open(dir.path()).unwrap().confirmed("EURUSD").len(), 1);
     }
 }

@@ -1,10 +1,40 @@
-# Guide MetaTrader 5 (AEGIS 4.1, connecteur 1.32, protocole 1.4)
+# Guide MetaTrader 5 (AEGIS V1, connecteur 1.33, protocole 1.5)
 
 ## Ce que fait le connecteur
 
 `mt5/AegisConnector.mq5` est un Expert Advisor qui ne décide jamais rien : il transmet les
 données du terminal au moteur AEGIS et exécute **seulement** les instructions authentifiées,
 non expirées et non dupliquées.
+
+Nouveau en 1.33 (AEGIS V1, phase 2 — collecte des données dès la connexion) :
+
+- **Collecte automatique de l'historique** : dès que la fiche d'un instrument arrive, le moteur
+  demande au terminal ses bougies **M1 et M2** (la M2 est servie à partir de la 1.33) puis
+  cherche dans son archive les périodes des dernières `collect.history_hours` heures (24 par
+  défaut) qu'il ne possède pas, et les demande au terminal **une plage à la fois**
+  (`collect.chunk_minutes`, 60 par défaut) avec `CopyTicksRange`.
+- Chaque demande porte un identifiant (`rid`) ; le connecteur le recopie dans chaque tick et
+  termine sa réponse par `tick_range_end` (nombre de ticks envoyés, ou l'erreur de
+  `CopyTicksRange`). Le moteur compare le nombre annoncé au nombre reçu : une réponse
+  incomplète, en erreur ou sans fin (délai `collect.request_timeout_s`) est redemandée, puis
+  signalée en échec après `collect.max_attempts` essais.
+- Une plage **sans tick** est enregistrée comme confirmée vide (week-end, profondeur
+  d'historique du broker) : ce n'est pas un trou à combler, rien n'est inventé.
+- Les ticks d'historique vont **seulement dans l'archive** (sans doublon : ceux déjà archivés
+  sont sautés) ; ils ne passent jamais par l'analyse en direct, les bougies en formation ou
+  les stratégies.
+- La collecte fonctionne en mode MONITOR, sans stratégie lancée, et reprend à chaque
+  reconnexion en relisant l'archive (seules les périodes encore absentes sont redemandées).
+- Avec un connecteur **antérieur à 1.33**, la collecte automatique n'est **pas** lancée (ses
+  réponses ne se distinguent pas d'une récupération de trou) ; la raison est affichée dans
+  *Tick Data Lab → Collecte de l'historique* ; la collecte en direct continue.
+- Suivi : *Tick Data Lab → Collecte de l'historique (AEGIS V1)* (plages demandées, ticks
+  reçus / archivés / déjà présents, plages vides, échecs, périodes disponibles et
+  manquantes, bougies M1/M2 et leurs trous), API `GET /api/v1/view/collect`, commande
+  `collect_history {symbol, hours}`.
+- Mise à jour : copier `AegisConnector.mq5` et `AegisProtocol.mqh` dans
+  `MQL5/Experts/AEGIS/`, compiler, retirer l'EA du graphique puis le remettre ; le journal
+  doit afficher `AEGIS connector 1.33 started`.
 
 Nouveau en 1.32 (AEGIS 4.1) :
 

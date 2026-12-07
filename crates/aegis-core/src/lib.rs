@@ -6,6 +6,7 @@ mod balance;
 mod brain;
 mod bridge;
 mod command;
+pub mod collect;
 pub mod config;
 mod decide;
 mod engine;

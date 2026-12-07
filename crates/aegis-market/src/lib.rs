@@ -34,7 +34,7 @@ impl Default for MarketConfig {
     fn default() -> Self {
         MarketConfig {
             // M30 since 0.3 (multi-timeframe structure); H4/D1 are rebuilt from H1 by the engine.
-            timeframes: vec![Timeframe::M1, Timeframe::M5, Timeframe::M15, Timeframe::M30, Timeframe::H1],
+            timeframes: vec![Timeframe::M1, Timeframe::M2, Timeframe::M5, Timeframe::M15, Timeframe::M30, Timeframe::H1],
             series_capacity: 1_500,
             stale_after_ms: 5_000,
             abnormal_spread_factor: 4.0,

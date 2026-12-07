@@ -1300,6 +1300,9 @@ async fn tick_first_pipeline_recovers_lost_ticks_archives_backtests_and_learns()
     s.feed = PriceFeed::Synthetic { seed: 11 };
     s.tick_interval_ms = 2;
     s.sim_ms_per_tick = 100;
+    // The 3.0 recovery path (connector 1.32: `tick_req` without `rid`); the AEGIS V1 path
+    // (connector 1.33, holes handed to the history collector) is tested in tests/collect.rs.
+    s.history_protocol = false;
     let sim = spawn(s);
 
     // 1. every tick is sequenced, analysed on several windows and decided on (BUY / SELL / WAIT)

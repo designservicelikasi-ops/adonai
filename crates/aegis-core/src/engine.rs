@@ -168,6 +168,8 @@ pub(crate) struct Engine {
     pub view_tx: watch::Sender<Arc<EngineView>>,
     /// AEGIS 3.0 tick-first pipeline state.
     pub tick: crate::tickflow::TickFlow,
+    /// AEGIS V1: history collection at each connection.
+    pub collector: crate::collect::Collector,
     pub news_intel: crate::newsintel::NewsIntel,
     /// Strategy Studio: definitions, manual launches, runners, Quick Lab.
     pub studio: crate::studio::Studio,
@@ -415,6 +417,7 @@ pub async fn start(cfg: EngineConfig) -> anyhow::Result<EngineHandle> {
         store,
         cfg,
         tick: Default::default(),
+        collector: Default::default(),
         news_intel: Default::default(),
         studio: Default::default(),
         assistant: Default::default(),
@@ -538,6 +541,7 @@ fn empty_view(cfg: &EngineConfig, now: TimestampMs) -> EngineView {
         audit: Vec::new(),
         data: DataStats { db_path: cfg.db_path().display().to_string(), db_ok: true, audit_entries_verified: None, audit_error: None, last_backup: None, candles: Vec::new() },
         tick: Default::default(),
+        collect: Default::default(),
         news_intel: Default::default(),
         studio: Default::default(),
         assistant: Default::default(),
@@ -703,6 +707,7 @@ impl Engine {
                         self.bridge_stats.protocol_violations += 1;
                     }
                     self.bridge_stats.last_disconnect = reason.clone();
+                    self.collector.on_disconnect();
                     self.audit("bridge", "terminal_disconnected", json!({ "reason": reason, "violation": violation })).await;
                     self.log(if violation { "error" } else { "warn" }, "bridge", format!("terminal déconnecté: {reason}"));
                     if self.mode == Mode::LiveAuto {
@@ -752,9 +757,16 @@ impl Engine {
                     self.load_tick_evidence_for(&spec.symbol).await;
                 }
                 self.shadow_spec(&spec);
+                let symbol = spec.symbol.clone();
                 self.specs.insert(spec.symbol.clone(), spec);
+                self.collect_on_spec(&symbol);
             }
-            Body::Tick { symbol, time, bid, ask, last, vol, flags, tseq, rec } => {
+            Body::Tick { symbol, time, bid, ask, last, vol, flags, rid, .. } if rid > 0 => {
+                // History (AEGIS V1 collection): archived, never analysed as live data.
+                self.collect_on_tick(&symbol, rid, crate::collect::history_tick(time, now, bid, ask, last, vol, flags));
+            }
+            Body::TickRangeEnd { symbol, rid, count, error, .. } => self.collect_on_end(&symbol, rid, count, &error),
+            Body::Tick { symbol, time, bid, ask, last, vol, flags, tseq, rec, .. } => {
                 let source = if rec {
                     aegis_tick::TickSource::Recovered
                 } else if self.terminal() == Some(TerminalKind::Simulator) {
@@ -1170,6 +1182,7 @@ impl Engine {
         self.brain_tick(now).await;
         self.run_ops(now).await;
         self.tick_timer(now).await;
+        self.collect_timer(now);
         self.news_intel_tick(now);
         // The probe runs in the background so a stuck database never stalls the engine.
         if now - self.last_db_ping_ms >= 3_000 && !self.ping_in_flight {
@@ -1455,6 +1468,7 @@ impl Engine {
                 candles: self.cache.candles.clone(),
             },
             tick: self.tick_view(),
+            collect: self.collect_view(),
             news_intel: self.news_intel_view(now),
             studio: self.studio_view(),
             assistant: self.assistant_view(),

@@ -1,5 +1,22 @@
 # AEGIS — État du projet et rapport de livraison
 
+## AEGIS V1 — directive « première version fonctionnelle » (2026-12-07, soir)
+
+Plan en 6 phases : `docs/AUDIT_V1.md` (audit fait avant toute modification).
+
+**Phase 1 (audit) : faite.** **Phase 2 (connexion et collecte) : faite et vérifiée en réel**
+(Mac / Wine, compte démo, MONITOR, 0 ordre) — détail : `TEST_REPORT.md` § « AEGIS V1 — phase 2 ».
+Collecte automatique de l'historique de ticks à chaque connexion (`crates/aegis-core/src/collect.rs`),
+couverture de l'archive (périodes disponibles / manquantes / vides, doublons), unité M2,
+protocole 1.5, connecteur **1.33** (compilé 0 erreur ; installé dans le préfixe MT5 du Mac, la
+1.32 sauvegardée dans le dossier temporaire de la séance et dans git), panneau « Collecte de
+l'historique » du *Tick Data Lab*. Limites : `KNOWN_LIMITATIONS.md` § « AEGIS V1 — phase 2 ».
+Pas de publication (version toujours 4.1.0 ; phase interne).
+
+**Prochaine étape : phase 3 — stratégie M1/M2 V1** (nouveau crate `aegis-v1` : fenêtre 5/10 s,
+règle des 10 minutes, 5 positions comptées sur le compte, anti-doublon, paramètres persistés),
+puis phase 4 (backtest V1 sur les ticks archivés : 186 967 ticks EURUSD disponibles le 2026-12-07).
+
 ## 4.1.0 « NEXUS » — Sprint 1 (2026-12-07)
 
 **Fait et testé** : liaison AEGIS ↔ MT5 mesurée (protocole 1.4, connecteur 1.32), stratégie

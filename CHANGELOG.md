@@ -1,5 +1,25 @@
 # Historique des versions
 
+## AEGIS V1 — phase 2 (en cours, non publiée) — 2026-12-07 : collecte des données dès la connexion
+
+Audit de départ : `docs/AUDIT_V1.md`.
+
+- **Collecte automatique de l'historique de ticks** à chaque connexion (`[collect]`, nouveau
+  module `aegis-core/src/collect.rs`) : périodes manquantes de l'archive sur les dernières
+  `history_hours` heures, demandées une plage à la fois, réponse complète vérifiée (nombre
+  annoncé = nombre reçu), relance puis échec signalé, plages vides confirmées, aucun doublon,
+  jamais d'injection dans l'analyse en direct. Reprise à chaque reconnexion.
+- **Couverture de l'archive** (`aegis-ticklab`) : périodes disponibles / manquantes / sans tick
+  chez le broker, plages confirmées enregistrées dans `<SYMBOLE>/coverage.json`, oubliées
+  avec les données par la rétention.
+- **Unité M2** (`Timeframe::M2`) : bougies M2 construites en direct, demandées au terminal,
+  enregistrées ; M1 et M2 toujours présentes même si la configuration ne les liste pas.
+- **Protocole 1.5 / connecteur 1.33** : `rid` sur `tick_req` et les ticks d'historique,
+  trame `tick_range_end`, M2 servie par `history_req`.
+- `collect_tick_history` (bouton « Récupérer » du Tick Data Lab) passe par le collecteur V1
+  avec un connecteur 1.33 ; comportement 3.0 conservé avec un connecteur plus ancien.
+- Bureau : panneau « Collecte de l'historique (AEGIS V1) » dans *Tick Data Lab*.
+
 ## 4.1.0 — 2026-12-07 (AEGIS NEXUS, Sprint 1 : liaison MT5 mesurée, M1/M2, Telegram, MCP, publication)
 
 Rapport complet : `docs/SPRINT1_REPORT.md`. Décisions : D48 à D51.

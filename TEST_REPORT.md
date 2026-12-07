@@ -1,10 +1,66 @@
-# Rapport de tests — AEGIS 4.1.0
+# Rapport de tests — AEGIS 4.1.0 + AEGIS V1 (phase 2)
 
 Date : 2026-12-07 (4.1.0) ; 2026-12-06 (4.0.0) ; 3.0.x : 2026-12-02 et 2026-12-03 (sections A à F ci-dessous).
 Machine de développement : macOS 27 (Darwin 27.2), Apple Silicon (arm64), Rust 1.100, Node 22.
 Seuls les résultats **observés** figurent ici ; ce qui n'a pas pu être exécuté est marqué
 **NON VÉRIFIÉ** avec la raison. Historique : 223 tests (0.2.0), 306 (0.3.0), 348 (3.0.0),
 349 (3.0.1), 358 (3.0.2), 382 (4.0.0), **397** (4.1.0).
+
+## AEGIS V1 — phase 2 : collecte des données dès la connexion (2026-12-07, soir)
+
+### Tests automatisés
+
+`./scripts/test.sh` : **414 réussis, 0 échoué** (macOS arm64 ; 397 avant la phase 2, 17 ajoutés). Tests ajoutés :
+
+| Où | Ce qui est vérifié |
+|---|---|
+| `aegis-ticklab` (3) | fusion des périodes et trous (les silences entre ticks ne sont pas des trous) ; historique enregistré une seule fois, déjà archivé sauté, lots ≤ taille maximale, plages confirmées (y compris vides) relues après redémarrage, doublons comptés et jamais renvoyés à la lecture ; la rétention oublie les plages confirmées avec leurs données |
+| `aegis-core/src/collect.rs` (8) | version du connecteur (≥ 1.33) ; plan des périodes manquantes, plus récentes d'abord, une demande à la fois, ticks hors demande ignorés ; rien de manquant = terminé ; réponse incomplète (nombre différent), erreur du terminal, absence de fin → relance puis échec signalé, fin tardive ignorée ; plage vide confirmée ; déconnexion = réponse partielle abandonnée ; trous du flux en direct confiés au collecteur (et gardés pendant la planification) ; trous et doublons des bougies comptés, pas comblés ; validation de `[collect]` |
+| `aegis-core/tests/collect.rs` (4, moteur réel + simulateur) | trou du flux en direct (25 trames perdues) confié au collecteur, rempli sans passer par l'ancienne récupération ni par l'analyse en direct ; première connexion : 2 h demandées en 4 plages, 1 500 ticks archivés, plage vide reconnue, **aucun tick d'historique dans l'analyse en direct**, couverture sans trou ni doublon ; reconnexion : 0 plage redemandée, 0 doublon ; demande manuelle de 3 h : seule l'heure absente est demandée ; connecteur ancien : pas de collecte, raison affichée, commande refusée ; collecte désactivable |
+| `aegis-core/src/config.rs` (1 + 1 assertion) | M1 et M2 ajoutées à une ancienne configuration qui ne les liste pas ; `[collect]` validée ; fichier d'exemple |
+| `aegis-protocol/tests/mql5_compat.rs` (1) | trames 1.5 exactement comme le code MQL5 les écrit : `rid` sur `tick_req` et `tick`, `tick_range_end` (succès et erreur), barre M2 ; récupération de trou sans `rid` inchangée |
+
+Le test 3.0 `tick_first_pipeline_recovers_lost_ticks…` est désormais lancé avec un simulateur
+qui se comporte comme le connecteur 1.32 (voie de récupération 3.0 conservée et toujours testée).
+
+**Instabilité observée, cause non établie** : entre 21:58 et 22:05 UTC, les tests e2e de
+`aegis-core` lancés en parallèle ont échoué 3 fois sur 4 (délais de 60 s dépassés, tests
+différents : `a_position_that_loses_its_stop…`, `drawdown_triggers…`) ; le code 4.1.0 d'origine,
+rejoué juste après dans une copie séparée, a réussi 3 fois sur 3. Ensuite, le code de la phase 2
+a réussi **11 fois sur 11** (12 s chacune) et la suite complète 414/414. Le diagnostic des
+échecs n'a pas été conservé ; ils ont suivi de près la fermeture de MT5 sous Wine. À surveiller :
+la M2 ajoute une bougie à construire et à enregistrer toutes les deux minutes.
+
+`npm run build` (bureau, typage strict + vite) : réussi. `cargo check` de `desktop/src-tauri` :
+réussi. `cargo clippy` : aucun avertissement restant dans le code ajouté. Connecteur **1.33** compilé par
+MetaEditor (MT5 build 6368, sous Wine) : **0 erreur, 0 avertissement**.
+
+### Essai réel MT5 (Mac / Wine, compte DÉMO MetaQuotes-Demo, mode MONITOR, aucun ordre)
+
+Moteur `aegisd` construit depuis les sources, `config/aegis-demo-mac.toml` (port 7880),
+connecteur 1.33 chargé par MT5 au démarrage (EA déjà attaché au graphique EURUSD).
+Le lundi 2026-12-07 entre 19:30 et 19:53 UTC, marché ouvert.
+
+| Étape | Résultat observé |
+|---|---|
+| Connexion MT5 → début de la collecte | session établie, collecte planifiée **25 ms** après la fiche EURUSD |
+| Périodes manquantes sur 24 h | 2 périodes, 1 422 min → 25 demandes d'une heure (l'archive avait déjà la matinée du 2026-12-07 de 10:07 à 10:25, sautée) |
+| Collecte complète | **25 plages en 20 s, 181 846 ticks archivés, 0 échec, 0 tick ignoré** ; 2 plages vides (dimanche 19:30–21:07 UTC, marché fermé) enregistrées comme confirmées vides |
+| Couverture après collecte | 24 h couvertes, **0 période manquante** |
+| Bougies M1 et M2 reçues de MT5 | 5 000 de chaque demandées (M2 servie par le connecteur 1.33) ; en mémoire 1 500 M1 et 1 500 M2, **0 doublon**, seul trou : le week-end (vendredi 22:00 → dimanche 22:00 UTC, 2 880 M1 / 1 440 M2) |
+| Isolation du direct | 43 ticks en direct acceptés pendant ce temps ; l'historique n'a rien ajouté aux compteurs du direct (`frames` = `accepted` = 43) |
+| MT5 fermé 3 min (essai 1, première version) | coupure détectée, reconnexion automatique, la période absente (4 min) redemandée : 306 ticks — **défaut trouvé** : ces ticks recoupaient les ticks en direct encore en mémoire et la récupération 3.0 → **306 doublons** écrits dans l'archive |
+| Correction puis redémarrage du moteur (≈ 1 min 30 s d'arrêt) | 2 périodes redemandées : 82 ticks fournis, **82 déjà présents, 0 écrit** (le connecteur avait rattrapé le flux) ; un silence réel de 11 s confirmé vide par le terminal ; doublons toujours 306 |
+| MT5 fermé 3 min 30 s (essai 2, version corrigée) | « Connection reset by peer » détecté ; reconnexion ; le trou du flux en direct confié au collecteur ; **345 ticks fournis, 344 archivés, 1 déjà présent** ; couverture : **0 manquant**, doublons **toujours 306** (aucun nouveau) |
+| Fin d'essai | 347 ticks en direct, 0 manquant (numérotation), 0 doublon, 0 rejet ; mode MONITOR, **0 ordre** ; moteur arrêté proprement (code 0), MT5 fermé |
+
+Remarque : au début de la séance, un `aegisd --version` (option inexistante) a démarré par erreur
+un moteur avec la configuration par défaut (port 7878, dossier de développement `data/`, ignoré
+par git) pendant environ 10 minutes, sans terminal connecté ; il a été arrêté.
+
+**NON VÉRIFIÉ** : connecteur 1.33 sous Windows natif ; collecte sur plusieurs jours ; autres
+instruments que EURUSD ; erreur réelle de `CopyTicksRange` (jamais survenue : cas couvert par les
+tests seulement).
 
 ## 4.1.0 — résultats (2026-12-07)
 

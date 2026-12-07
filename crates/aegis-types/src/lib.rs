@@ -81,6 +81,8 @@ impl fmt::Display for Side {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, PartialOrd, Ord)]
 pub enum Timeframe {
     M1,
+    /// AEGIS V1: two-minute candles (M1 + M2 strategy). Slots start on even minutes (UTC).
+    M2,
     M5,
     M15,
     M30,
@@ -90,8 +92,9 @@ pub enum Timeframe {
 }
 
 impl Timeframe {
-    pub const ALL: [Timeframe; 7] = [
+    pub const ALL: [Timeframe; 8] = [
         Timeframe::M1,
+        Timeframe::M2,
         Timeframe::M5,
         Timeframe::M15,
         Timeframe::M30,
@@ -103,6 +106,7 @@ impl Timeframe {
         60_000
             * match self {
                 Timeframe::M1 => 1,
+                Timeframe::M2 => 2,
                 Timeframe::M5 => 5,
                 Timeframe::M15 => 15,
                 Timeframe::M30 => 30,
@@ -114,6 +118,7 @@ impl Timeframe {
     pub fn as_str(self) -> &'static str {
         match self {
             Timeframe::M1 => "M1",
+            Timeframe::M2 => "M2",
             Timeframe::M5 => "M5",
             Timeframe::M15 => "M15",
             Timeframe::M30 => "M30",

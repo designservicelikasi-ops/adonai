@@ -278,6 +278,9 @@ pub struct EngineView {
     /// AEGIS 3.0 tick-first pipeline: features, decisions, exits, learning, archive.
     #[serde(default)]
     pub tick: crate::tickflow::TickView,
+    /// AEGIS V1: tick history collected from the terminal, archive coverage, M1/M2 candles.
+    #[serde(default)]
+    pub collect: crate::collect::CollectView,
     #[serde(default)]
     pub news_intel: crate::newsintel::NewsIntelView,
     /// Strategy Studio: V1–V6, user strategies, launches, explained signals, Quick Lab.

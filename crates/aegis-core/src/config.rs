@@ -223,6 +223,8 @@ pub struct EngineConfig {
     pub news_intel: crate::newsintel::NewsIntelSection,
     /// Strategy Studio (named V1–V6, user strategies, manual launches, Quick Lab).
     pub studio: StudioSection,
+    /// AEGIS V1: automatic collection of the terminal's tick history at each connection.
+    pub collect: crate::collect::CollectSection,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -259,8 +261,22 @@ impl EngineConfig {
         } else {
             EngineConfig::default()
         };
+        let mut cfg = cfg;
+        cfg.ensure_v1_timeframes();
         cfg.validate()?;
         Ok(cfg)
+    }
+
+    /// AEGIS V1 reads M1 and M2: both are always built, stored and requested from the terminal,
+    /// even when an older configuration file does not list M2.
+    pub fn ensure_v1_timeframes(&mut self) {
+        for tf in [Timeframe::M1, Timeframe::M2] {
+            if !self.market.timeframes.contains(&tf) {
+                self.market.timeframes.push(tf);
+            }
+        }
+        self.market.timeframes.sort();
+        self.market.timeframes.dedup();
     }
 
     pub fn validate(&self) -> Result<(), ConfigLoadError> {
@@ -277,6 +293,7 @@ impl EngineConfig {
             return Err(ConfigLoadError::Invalid("studio.no_stop_emergency_multiple must be within 1.5..20".into()));
         }
         self.ticklab.validate().map_err(ConfigLoadError::Invalid)?;
+        self.collect.validate().map_err(ConfigLoadError::Invalid)?;
         self.news_intel.validate().map_err(ConfigLoadError::Invalid)?;
         if self.autonomy.default_profile.needs_grant() {
             return bad("autonomy.default_profile must be observer or research_autonomy (trading profiles need an explicit grant)".into());
@@ -422,6 +439,19 @@ mod tests {
         cfg.risk.validate().unwrap();
         assert_eq!(cfg.risk.stops.mode, aegis_risk::StopMode::Strategy);
         assert_eq!(cfg.risk.missing_stop_policy, aegis_risk::MissingStopPolicy::Restore);
+        assert!(cfg.collect.enabled && cfg.collect.history_hours == 24);
+        assert!(cfg.market.timeframes.contains(&Timeframe::M2));
+    }
+
+    #[test]
+    fn m1_and_m2_are_always_built_even_when_an_old_file_omits_them() {
+        let d = tmp();
+        let p = d.join("old.toml");
+        std::fs::write(&p, "[market]\ntimeframes = [\"M5\", \"H1\"]\n[engine]\nsignal_timeframes = [\"M5\"]\n").unwrap();
+        let cfg = EngineConfig::load(&p).unwrap();
+        assert_eq!(cfg.market.timeframes, vec![Timeframe::M1, Timeframe::M2, Timeframe::M5, Timeframe::H1]);
+        std::fs::write(&p, "[collect]\nhistory_hours = 500\n").unwrap();
+        assert!(EngineConfig::load(&p).is_err(), "collect settings are validated");
     }
 
     use super::*;

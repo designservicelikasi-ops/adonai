@@ -9,10 +9,13 @@
 //| numbered; lost ranges are re-read with CopyTicksRange.            |
 //| Protocol 1.4 (connector 1.32): answers the engine's link probe    |
 //| (ping -> pong) so AEGIS can measure the local round trip.         |
+//| Protocol 1.5 (connector 1.33, AEGIS V1): history requests carry a |
+//| request id (rid), echoed in the ticks and closed by               |
+//| tick_range_end (count, error); M2 bars are served.                |
 //| Compiled by the CI (MetaEditor); validate on a DEMO account first.|
 //+------------------------------------------------------------------+
 #property copyright "AEGIS"
-#property version   "1.32"
+#property version   "1.33"
 #property strict
 #property description "AEGIS connector: authenticated bridge to the AEGIS risk engine."
 
@@ -118,7 +121,7 @@ int OnInit()
      }
    UpdateServerOffset();
    EventSetMillisecondTimer(MathMax(50, InpTimerMs));
-   Print("AEGIS connector 1.32 started; engine ", InpHost, ":", InpPort, "; account type: ", TradeModeName());
+   Print("AEGIS connector 1.33 started; engine ", InpHost, ":", InpPort, "; account type: ", TradeModeName());
    return INIT_SUCCEEDED;
   }
 
@@ -249,7 +252,7 @@ bool Connect()
    string hello = JStr("t", "hello") + "," + JStr("nonce", nonce) + "," + JStr("terminal", "mt5") + "," +
                   JInt("login", AccountInfoInteger(ACCOUNT_LOGIN)) + "," + JStr("server", AccountInfoString(ACCOUNT_SERVER)) + "," +
                   JStr("trade_mode", TradeModeName()) + "," +
-                  JStr("build", "AegisConnector 1.32 / MT5 build " + IntegerToString(TerminalInfoInteger(TERMINAL_BUILD)));
+                  JStr("build", "AegisConnector 1.33 / MT5 build " + IntegerToString(TerminalInfoInteger(TERMINAL_BUILD)));
    if(!SendRaw(AegisSealFrame(g_psk, "hello-" + nonce, NowMs(), 0, "", hello)))
       return false;
 
@@ -405,11 +408,22 @@ void SendSnapshot()
   }
 
 //--- protocol 1.3: one tick frame (time converted to UTC)
-bool SendTick(const string symbol, const MqlTick &t, const int digits, const long tseq, const bool recovered)
+bool SendTick(const string symbol, const MqlTick &t, const int digits, const long tseq, const bool recovered, const long rid = 0)
   {
-   return SendBody(JStr("t", "tick") + "," + JStr("symbol", symbol) + "," + JInt("time", (long)t.time_msc - g_server_offset_ms) + "," +
-                   JNum("bid", t.bid, digits) + "," + JNum("ask", t.ask, digits) + "," + JNum("last", t.last, digits) + "," +
-                   JNum("vol", t.volume_real, 8) + "," + JInt("flags", (long)t.flags) + "," + JInt("tseq", tseq) + "," + JBool("rec", recovered));
+   string body = JStr("t", "tick") + "," + JStr("symbol", symbol) + "," + JInt("time", (long)t.time_msc - g_server_offset_ms) + "," +
+                 JNum("bid", t.bid, digits) + "," + JNum("ask", t.ask, digits) + "," + JNum("last", t.last, digits) + "," +
+                 JNum("vol", t.volume_real, 8) + "," + JInt("flags", (long)t.flags) + "," + JInt("tseq", tseq) + "," + JBool("rec", recovered);
+   //--- protocol 1.5: a history tick names the request it answers
+   if(rid > 0)
+      body = body + "," + JInt("rid", rid);
+   return SendBody(body);
+  }
+
+//--- protocol 1.5: end of the answer to a history request (rid > 0)
+void SendRangeEnd(const string symbol, const long rid, const long from_utc, const long to_utc, const long count, const string error)
+  {
+   SendBody(JStr("t", "tick_range_end") + "," + JStr("symbol", symbol) + "," + JInt("rid", rid) + "," +
+            JInt("from", from_utc) + "," + JInt("to", to_utc) + "," + JInt("count", count) + "," + JStr("error", error));
   }
 
 // Every tick since the last one sent, read with CopyTicks: MQL5 may coalesce NewTick
@@ -469,35 +483,57 @@ void SendTicks()
   }
 
 // tick_req: re-send [from, to] (engine UTC ms) with CopyTicksRange, flagged "rec".
-void SendTickRange(const string symbol, const long from_utc, const long to_utc)
+// Protocol 1.5: with rid > 0 (history collection) every tick carries the rid and the answer
+// ends with tick_range_end (count of ticks sent, or the error), even when it is empty.
+void SendTickRange(const string symbol, const long from_utc, const long to_utc, const long rid)
   {
    bool known = false;
    for(int i = 0; i < ArraySize(g_symbols); i++)
       if(g_symbols[i] == symbol)
          known = true;
-   if(!known || to_utc < from_utc || to_utc - from_utc > 86400000)
+   if(!known)
+     {
+      if(rid > 0)
+         SendRangeEnd(symbol, rid, from_utc, to_utc, 0, "symbol not streamed by this connector");
       return;
+     }
+   if(to_utc < from_utc || to_utc - from_utc > 86400000)
+     {
+      if(rid > 0)
+         SendRangeEnd(symbol, rid, from_utc, to_utc, 0, "range invalid (max 24 h)");
+      return;
+     }
    MqlTick ticks[];
+   ResetLastError();
    int got = CopyTicksRange(symbol, ticks, COPY_TICKS_ALL, (ulong)(from_utc + g_server_offset_ms), (ulong)(to_utc + g_server_offset_ms));
    if(got < 0)
      {
-      SendBody(JStr("t", "error") + "," + JStr("code", "tick_range") + "," + JStr("msg", "CopyTicksRange failed, error " + IntegerToString(GetLastError())));
+      string err = "CopyTicksRange failed, error " + IntegerToString(GetLastError());
+      if(rid > 0)
+         SendRangeEnd(symbol, rid, from_utc, to_utc, 0, err);
+      else
+         SendBody(JStr("t", "error") + "," + JStr("code", "tick_range") + "," + JStr("msg", err));
       return;
      }
    int digits = (int)SymbolInfoInteger(symbol, SYMBOL_DIGITS);
+   long sent = 0;
    for(int k = 0; k < got; k++)
      {
       if(ticks[k].bid <= 0 || ticks[k].ask < ticks[k].bid)
          continue;
-      if(!SendTick(symbol, ticks[k], digits, 0, true))
-         return;
+      if(!SendTick(symbol, ticks[k], digits, 0, true, rid))
+         return; // connection lost: the engine requests the range again
+      sent++;
       g_ticks_recovered++;
      }
+   if(rid > 0)
+      SendRangeEnd(symbol, rid, from_utc, to_utc, sent, "");
   }
 
 ENUM_TIMEFRAMES ParseTimeframe(const string tf)
   {
    if(tf == "M1")  return PERIOD_M1;
+   if(tf == "M2")  return PERIOD_M2;   // 1.33: AEGIS V1 (M1 + M2 strategy)
    if(tf == "M5")  return PERIOD_M5;
    if(tf == "M15") return PERIOD_M15;
    if(tf == "M30") return PERIOD_M30;
@@ -816,9 +852,11 @@ void HandleFrame(const string line)
    else if(type == "tick_req")
      {
       string symbol;
-      long from = 0, to = 0;
+      long from = 0, to = 0, rid = 0;
+      if(!AegisJsonLong(json, "rid", rid) || rid < 0)
+         rid = 0; // gap recovery (protocol 1.3)
       if(AegisJsonString(json, "symbol", symbol) && AegisJsonLong(json, "from", from) && AegisJsonLong(json, "to", to))
-         SendTickRange(symbol, from, to);
+         SendTickRange(symbol, from, to, rid);
      }
    else if(type == "error")
      {
