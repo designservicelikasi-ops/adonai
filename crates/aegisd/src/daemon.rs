@@ -15,11 +15,12 @@ pub async fn serve(cfg: EngineConfig, simulator: bool, shutdown: impl Future<Out
     tracing::info!("AEGIS engine {} running in MONITOR mode; terminal endpoint {}", env!("CARGO_PKG_VERSION"), engine.bridge_addr);
     let monitor = monitor::SystemMonitor::start(Duration::from_secs(5));
 
+    let bot_status: crate::telegram::SharedStatus = Default::default();
     let mut api_server: Option<axum_server::Handle> = None;
     if cfg.api.enabled {
         let (token, source) = resolve_api_token(&cfg)?;
         tracing::info!("control API token: {source}");
-        let app = router_with(engine.clone(), ApiOptions { token, files_dir: cfg.engine.data_dir.join("files"), monitor: Some(monitor.clone()), engine_cfg: Some(cfg.clone()) })?;
+        let app = router_with(engine.clone(), ApiOptions { token, files_dir: cfg.engine.data_dir.join("files"), monitor: Some(monitor.clone()), engine_cfg: Some(cfg.clone()), telegram: Some(bot_status.clone()) })?;
         let addr: std::net::SocketAddr = cfg.api.listen.parse().context("api.listen")?;
         let handle = axum_server::Handle::new();
         if cfg.api.tls {
@@ -45,6 +46,9 @@ pub async fn serve(cfg: EngineConfig, simulator: bool, shutdown: impl Future<Out
         api_server = Some(handle);
     }
 
+    // Read-only Telegram bot (results on a phone); never stops the engine if it fails.
+    let telegram = crate::telegram::spawn(engine.clone(), &cfg, bot_status.clone());
+
     let sim = if simulator {
         let (psk, _) = resolve_shared_key(&cfg)?;
         tracing::warn!("starting the built-in SIMULATOR (test adapter, synthetic prices, instrument EURUSD.sim) — this is not a broker");
@@ -56,6 +60,9 @@ pub async fn serve(cfg: EngineConfig, simulator: bool, shutdown: impl Future<Out
 
     shutdown.await;
     tracing::info!("shutdown requested");
+    if let Some(t) = &telegram {
+        t.stop();
+    }
     if let Some(h) = api_server {
         h.graceful_shutdown(Some(Duration::from_secs(5)));
     }

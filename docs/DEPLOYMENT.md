@@ -10,6 +10,9 @@ Ce document de la version 0.1 est remplacé par :
 | Connecteur MT5 | `MT5_CONNECTOR.md` |
 | Secrets, TLS, jetons | `SECURITY.md` |
 | Compilation | `BUILD_GUIDE.md` |
+| Installateurs publiés, mise à jour, retour arrière, signature, budget | `RELEASE_AND_DEPLOYMENT.md` |
+| Bot Telegram (lecture seule) | `TELEGRAM.md` |
+| Serveur MCP | `MCP.md` |
 
 ## Liste de contrôle avant un compte de démonstration
 

@@ -1,4 +1,12 @@
-# AEGIS 4.0.0 — livrables
+# AEGIS — livrables
+
+**4.1.0 (2026-12-07)** : les installateurs sont construits et publiés **par la CI** dans la
+pré-version GitHub `v4.1.0` (https://github.com/designservicelikasi-ops/adonai/releases), avec
+`SHA256SUMS.txt`. Ce dossier local décrit ci-dessous les livrables **4.0.0** vérifiés à la main ;
+il n'a pas été recopié pour la 4.1.0. Nouveautés : `CHANGELOG.md` § 4.1.0, preuves :
+`docs/SPRINT1_REPORT.md`.
+
+## 4.0.0
 
 Ce dossier ne contient **que des fichiers réellement produits et vérifiés**. Les mêmes
 fichiers sont publiés dans la version GitHub `v4.0.0` (pré-version, DÉMO uniquement : le

@@ -143,9 +143,102 @@ impl LatencyTracker {
     }
 }
 
+/// Round trip of the AEGIS <-> MT5 link itself (`Ping`/`Pong`): engine socket -> connector
+/// `OnTimer` -> engine socket. It includes the connector's polling delay (`InpTimerMs`), the
+/// local network and both HMAC checks; it does NOT include the broker or the market.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct LinkLatencyView {
+    /// At least one probe was answered on this connection (connector 1.32 or later).
+    pub supported: bool,
+    /// Answered probes kept for the statistics (most recent `LINK_KEEP`).
+    pub samples: usize,
+    pub last_ms: Option<f64>,
+    pub avg_ms: Option<f64>,
+    pub p50_ms: Option<f64>,
+    pub p95_ms: Option<f64>,
+    pub max_ms: Option<f64>,
+    pub answered: u64,
+    /// Probes without an answer within the timeout. Before the first answer they are counted in
+    /// `unanswered_before_support` instead (an older connector never answers).
+    pub lost: u64,
+    pub unanswered_before_support: u64,
+    pub last_answer_ms: Option<TimestampMs>,
+}
+
+const LINK_KEEP: usize = 120;
+
+#[derive(Debug, Clone, Default)]
+pub struct LinkStats {
+    rtt_us: VecDeque<i64>,
+    answered: u64,
+    lost: u64,
+    unanswered_before_support: u64,
+    last_answer_ms: Option<TimestampMs>,
+}
+
+impl LinkStats {
+    pub fn record(&mut self, rtt_us: Option<i64>, now: TimestampMs) {
+        match rtt_us {
+            Some(us) if us >= 0 => {
+                self.answered += 1;
+                self.last_answer_ms = Some(now);
+                self.rtt_us.push_back(us);
+                while self.rtt_us.len() > LINK_KEEP {
+                    self.rtt_us.pop_front();
+                }
+            }
+            Some(_) => {}
+            None if self.answered > 0 => self.lost += 1,
+            None => self.unanswered_before_support += 1,
+        }
+    }
+
+    pub fn view(&self) -> LinkLatencyView {
+        let ms: Vec<f64> = self.rtt_us.iter().map(|us| *us as f64 / 1_000.0).collect();
+        let q = quantiles(ms.clone());
+        LinkLatencyView {
+            supported: self.answered > 0,
+            samples: ms.len(),
+            last_ms: ms.last().copied(),
+            avg_ms: (!ms.is_empty()).then(|| ms.iter().sum::<f64>() / ms.len() as f64),
+            p50_ms: q.p50,
+            p95_ms: q.p95,
+            max_ms: q.max,
+            answered: self.answered,
+            lost: self.lost,
+            unanswered_before_support: self.unanswered_before_support,
+            last_answer_ms: self.last_answer_ms,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn link_round_trips_are_summarised_and_old_connectors_are_not_counted_as_losses() {
+        let mut l = LinkStats::default();
+        assert!(!l.view().supported);
+        l.record(None, 1_000); // old connector or no answer yet
+        l.record(None, 6_000);
+        let v = l.view();
+        assert_eq!((v.supported, v.lost, v.unanswered_before_support, v.samples), (false, 0, 2, 0));
+        assert_eq!(v.avg_ms, None);
+        for us in [2_000, 4_000, 6_000] {
+            l.record(Some(us), 10_000);
+        }
+        l.record(None, 20_000);
+        let v = l.view();
+        assert!(v.supported);
+        assert_eq!((v.answered, v.lost, v.samples), (3, 1, 3));
+        assert_eq!((v.last_ms, v.avg_ms, v.p50_ms, v.max_ms), (Some(6.0), Some(4.0), Some(4.0), Some(6.0)));
+        assert_eq!(v.last_answer_ms, Some(10_000));
+        for _ in 0..500 {
+            l.record(Some(1_000), 30_000);
+        }
+        assert_eq!(l.view().samples, LINK_KEEP);
+    }
 
     #[test]
     fn delays_are_split_and_slippage_is_tracked_per_symbol() {

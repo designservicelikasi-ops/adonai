@@ -10,7 +10,7 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "aegis-autonomy"
-version = "4.0.0"
+version = "4.1.0"
 dependencies = [
  "aegis-types",
  "hex",
@@ -22,7 +22,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-backtest"
-version = "4.0.0"
+version = "4.1.0"
 dependencies = [
  "aegis-market",
  "aegis-strategy",
@@ -34,7 +34,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-brain"
-version = "4.0.0"
+version = "4.1.0"
 dependencies = [
  "aegis-data",
  "aegis-probability",
@@ -46,7 +46,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-client"
-version = "4.0.0"
+version = "4.1.0"
 dependencies = [
  "rustls",
  "serde",
@@ -57,7 +57,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-core"
-version = "4.0.0"
+version = "4.1.0"
 dependencies = [
  "aegis-autonomy",
  "aegis-backtest",
@@ -94,7 +94,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-data"
-version = "4.0.0"
+version = "4.1.0"
 dependencies = [
  "aegis-types",
  "hex",
@@ -109,7 +109,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-execution"
-version = "4.0.0"
+version = "4.1.0"
 dependencies = [
  "aegis-data",
  "aegis-protocol",
@@ -125,7 +125,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-learning"
-version = "4.0.0"
+version = "4.1.0"
 dependencies = [
  "aegis-market",
  "aegis-types",
@@ -136,7 +136,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-market"
-version = "4.0.0"
+version = "4.1.0"
 dependencies = [
  "aegis-types",
  "serde",
@@ -144,7 +144,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-news"
-version = "4.0.0"
+version = "4.1.0"
 dependencies = [
  "aegis-types",
  "chrono",
@@ -157,7 +157,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-probability"
-version = "4.0.0"
+version = "4.1.0"
 dependencies = [
  "aegis-learning",
  "aegis-market",
@@ -170,7 +170,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-protocol"
-version = "4.0.0"
+version = "4.1.0"
 dependencies = [
  "aegis-types",
  "hex",
@@ -185,7 +185,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-risk"
-version = "4.0.0"
+version = "4.1.0"
 dependencies = [
  "aegis-market",
  "aegis-types",
@@ -200,7 +200,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-shadow"
-version = "4.0.0"
+version = "4.1.0"
 dependencies = [
  "aegis-backtest",
  "aegis-strategy",
@@ -212,7 +212,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-simterminal"
-version = "4.0.0"
+version = "4.1.0"
 dependencies = [
  "aegis-backtest",
  "aegis-market",
@@ -224,7 +224,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-strategy"
-version = "4.0.0"
+version = "4.1.0"
 dependencies = [
  "aegis-market",
  "aegis-types",
@@ -235,7 +235,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-tick"
-version = "4.0.0"
+version = "4.1.0"
 dependencies = [
  "aegis-types",
  "serde",
@@ -244,7 +244,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-ticklab"
-version = "4.0.0"
+version = "4.1.0"
 dependencies = [
  "aegis-tick",
  "aegis-types",
@@ -258,7 +258,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-types"
-version = "4.0.0"
+version = "4.1.0"
 dependencies = [
  "chrono",
  "hex",
@@ -269,7 +269,7 @@ dependencies = [
 
 [[package]]
 name = "aegisd"
-version = "4.0.0"
+version = "4.1.0"
 dependencies = [
  "aegis-backtest",
  "aegis-client",

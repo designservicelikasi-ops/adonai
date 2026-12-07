@@ -40,6 +40,11 @@ pub trait TickStrategy: Send + Sync {
     }
     /// Feedback from the engine (recent results per strategy, for V6). Ignored by default.
     fn feedback(&self, _v: &serde_json::Value) {}
+    /// Why the last evaluation on `symbol` gave no signal, when the strategy can say it
+    /// precisely (shown instead of the generic "conditions not met").
+    fn wait_reason(&self, _symbol: &str) -> Option<String> {
+        None
+    }
 }
 
 fn side_of(x: f64) -> Side {

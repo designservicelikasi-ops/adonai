@@ -1,5 +1,26 @@
 # AEGIS — État du projet et rapport de livraison
 
+## 4.1.0 « NEXUS » — Sprint 1 (2026-12-07)
+
+**Fait et testé** : liaison AEGIS ↔ MT5 mesurée (protocole 1.4, connecteur 1.32), stratégie
+BASE M1/M2 COULEUR avec bougies en formation, bot Telegram en lecture seule, serveur MCP à
+permissions, publication automatique des installateurs (étiquette `v*` → GitHub pre-release),
+thème AEGIS NEXUS. `./scripts/test.sh` : **397 réussis, 0 échec** ; `npm run build` et
+`cargo check` du bureau réussis. Rapport et mesures : `docs/SPRINT1_REPORT.md`.
+
+**Essai réel** (Mac / Wine, compte démo 50 USD, MONITOR, aucun ordre) : session en 151 ms,
+aller-retour médian 16,4 ms (p95 17,7) puis 61,4 ms après redémarrage du moteur, 0 sonde perdue,
+0 tick manquant, CPU 3,3 %, 24–71 Mo ; coupure MT5 et redémarrage du moteur rattrapés ; M1/M2 en
+FORWARD : 44 SELL expliqués, tous refusés par le contrôle des coûts, 0 transaction.
+
+**Non vérifié** : Telegram réel (pas de jeton), client MCP réel, exécution DÉMO et latence
+d'ordre, Windows natif, fenêtre native 4.1. **Trading réel : non autorisé.**
+
+**Prochaine séance (proposée)** : créer le bot Telegram et tester `/status` ; compte démo
+≥ 1 000 USD, cible M1/M2 relevée, lancement DÉMO, mesurer accusé, latence d'ordre et
+glissement ; installer la 4.1.0 sur un PC ou VPS Windows avec le connecteur 1.32.
+
+
 ## 4.0.0 PUBLIÉE (pré-version GitHub, 2026-12-06 22 h 18)
 
 - Pré-version GitHub **`v4.0.0`** publiée (étiquette sur `296c1ed`), 20 fichiers, mêmes noms

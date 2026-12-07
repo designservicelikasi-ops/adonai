@@ -17,6 +17,7 @@
 //! only comes from [`learn`] once a model has been validated out of sample.
 
 pub mod backtest;
+pub mod color;
 pub mod exit;
 pub mod features;
 pub mod fusion;

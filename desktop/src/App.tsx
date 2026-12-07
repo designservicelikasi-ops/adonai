@@ -36,7 +36,7 @@ import Signals from "./pages/v4/Signals";
 import Adaptive from "./pages/v4/Adaptive";
 import Assistant from "./pages/v4/Assistant";
 import { Objectives, Profiles } from "./pages/v4/Objectives";
-import { applyTheme, currentTheme, Theme } from "./theme";
+import { applyTheme, currentTheme, isTheme, Theme } from "./theme";
 import LiveMarket from "./pages/v3/LiveMarket";
 import AiDecisions from "./pages/v3/AiDecisions";
 import FastLearning from "./pages/v3/FastLearning";
@@ -125,7 +125,7 @@ const SECTIONS: SectionDef[] = [
   ] },
   { id: "settings", label: "Settings", icon: "⚙", tabs: [
     { id: "connection", label: "Connexion au moteur", keywords: "appairage jeton url", render: () => <></> },
-    { id: "appearance", label: "Apparence", keywords: "thème aurora obsidian sombre clair", render: (p) => <Appearance s={p.s} /> },
+    { id: "appearance", label: "Apparence", keywords: "thème aurora obsidian nexus sombre clair cyan graphite", render: (p) => <Appearance s={p.s} /> },
     { id: "shortcuts", label: "Raccourcis", keywords: "clavier", render: () => <Shortcuts /> },
   ] },
 ];
@@ -140,11 +140,11 @@ function Appearance({ s }: { s: Json }) {
   };
   return (
     <div className="grid max-w-3xl gap-4 md:grid-cols-2">
-      {([["aurora", "AEGIS AURORA", "Thème principal : blanc cassé, or élégant, graphite."], ["obsidian", "OBSIDIAN", "Thème secondaire : noir profond et or."]] as [Theme, string, string][]).map(([id, name, text]) => (
+      {([["aurora", "AEGIS AURORA", "Thème principal : blanc cassé, or élégant, graphite."], ["obsidian", "OBSIDIAN", "Thème secondaire : noir profond et or."], ["nexus", "AEGIS NEXUS", "Graphite profond, cyan électrique pour les actions et chiffres clés, ambre pour les avertissements."]] as [Theme, string, string][]).map(([id, name, text]) => (
         <button key={id} onClick={() => pick(id)} aria-pressed={current === id} className={cx("rounded-xl border p-4 text-left shadow-panel", current === id ? "border-aegis-500 ring-2 ring-aegis-500/30" : "border-ink-700")}>
-          <div className={cx("mb-3 h-16 rounded-lg border", id === "aurora" ? "border-[#E8E3D8] bg-[#F5F3ED]" : "border-[#29303A] bg-[#0A0C0F]")}>
-            <div className={cx("m-2 h-3 w-1/2 rounded", id === "aurora" ? "bg-white" : "bg-[#14181D]")} />
-            <div className="m-2 h-2 w-1/3 rounded bg-[#C6A15B]" />
+          <div className={cx("mb-3 h-16 rounded-lg border", id === "aurora" ? "border-[#E8E3D8] bg-[#F5F3ED]" : id === "nexus" ? "border-[#2F3843] bg-[#0E1115]" : "border-[#29303A] bg-[#0A0C0F]")}>
+            <div className={cx("m-2 h-3 w-1/2 rounded", id === "aurora" ? "bg-white" : id === "nexus" ? "bg-[#181D23]" : "bg-[#14181D]")} />
+            <div className={cx("m-2 h-2 w-1/3 rounded", id === "nexus" ? "bg-[#22D3EE]" : "bg-[#C6A15B]")} />
           </div>
           <div className="font-semibold">{name}</div>
           <div className="text-xs text-fog-400">{text}</div>
@@ -343,7 +343,7 @@ export default function App() {
   useEffect(() => { if (!symbol && symbols.length) setSymbol(symbols[0]); }, [symbols.join(","), symbol]);
   // The engine holds the theme preference: follow it (and cache it for the next start).
   const engineTheme = s?.ui_prefs?.theme;
-  useEffect(() => { if (engineTheme === "aurora" || engineTheme === "obsidian") applyTheme(engineTheme); }, [engineTheme]);
+  useEffect(() => { if (isTheme(engineTheme)) applyTheme(engineTheme); }, [engineTheme]);
 
   const go = (target: string, tabArg?: string) => {
     const [sec, tab] = ALIASES[target] ?? [target, tabArg];

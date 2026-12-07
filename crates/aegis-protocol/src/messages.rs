@@ -35,6 +35,12 @@ pub enum Body {
     Hello { nonce: String, terminal: TerminalKind, login: i64, server: String, trade_mode: AccountTradeMode, build: String },
     Welcome { nonce: String },
     Heartbeat {},
+    /// Protocol 1.4 (connector 1.32): link round-trip probe, engine -> connector. The engine
+    /// keeps its own send time (monotonic clock): the measure needs no clock agreement.
+    /// Older connectors ignore it, so the round trip is then reported as "not measured".
+    Ping { pid: u64 },
+    /// Answer to `Ping`, connector -> engine, sent as soon as the frame is read.
+    Pong { pid: u64 },
     Bye { reason: String },
     Error { code: String, msg: String },
 
@@ -151,6 +157,8 @@ impl Body {
             Body::Hello { .. } => "hello",
             Body::Welcome { .. } => "welcome",
             Body::Heartbeat {} => "heartbeat",
+            Body::Ping { .. } => "ping",
+            Body::Pong { .. } => "pong",
             Body::Bye { .. } => "bye",
             Body::Error { .. } => "error",
             Body::Spec { .. } => "spec",
@@ -180,7 +188,7 @@ impl Body {
                 Ok(())
             }
             Body::Welcome { nonce } => ok_text("nonce", nonce, 64),
-            Body::Heartbeat {} => Ok(()),
+            Body::Heartbeat {} | Body::Ping { .. } | Body::Pong { .. } => Ok(()),
             Body::Bye { reason } => ok_text("reason", reason, 256),
             Body::Error { code, msg } => ok_text("code", code, 64).and(ok_text("msg", msg, 512)),
             Body::Spec { symbol, point, contract_size, tick_size, tick_value, volume_min, volume_max, volume_step, stops_level, swap_long, swap_short, currency_profit, currency_base, freeze_level, .. } => {

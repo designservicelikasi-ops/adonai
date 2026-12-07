@@ -898,8 +898,8 @@ impl Engine {
             return Err("préférences trop volumineuses".into());
         }
         if let Some(t) = obj.get("theme") {
-            if !matches!(t.as_str(), Some("aurora" | "obsidian")) {
-                return Err("thème inconnu (aurora, obsidian)".into());
+            if !matches!(t.as_str(), Some("aurora" | "obsidian" | "nexus")) {
+                return Err("thème inconnu (aurora, obsidian, nexus)".into());
             }
         }
         let before = self.profiles.p.ui_prefs.clone();

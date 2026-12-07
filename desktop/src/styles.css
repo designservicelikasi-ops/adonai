@@ -60,10 +60,39 @@
   --scroll-thumb: #3A434F;
   --scroll-edge: #101318;
 }
+/* AEGIS NEXUS: deep graphite, electric cyan for actions and key figures, amber warnings. */
+:root[data-theme="nexus"] {
+  color-scheme: dark;
+  --ink-950: 14 17 21;
+  --ink-900: 19 23 28;
+  --ink-850: 24 29 35;
+  --ink-800: 29 35 42;
+  --ink-750: 35 42 50;
+  --ink-700: 47 56 67;
+  --ink-600: 64 75 89;
+  --ink-500: 92 104 119;
+  --fog-100: 228 234 240;
+  --fog-300: 190 199 209;
+  --fog-400: 148 159 172;
+  --fog-500: 122 133 147;
+  --aegis-200: 12 52 61;
+  --aegis-300: 103 232 249;
+  --aegis-400: 34 211 238;
+  --aegis-500: 6 182 212;
+  --aegis-600: 8 145 178;
+  --up-400: 74 222 128;
+  --up-500: 34 197 94;
+  --down-400: 248 113 113;
+  --down-500: 239 68 68;
+  --warn-400: 251 191 36;
+  --info-400: 96 165 250;
+  --scroll-thumb: #404B59;
+  --scroll-edge: #13171C;
+}
 /* Pages written for white panels follow the theme. */
-:root[data-theme="obsidian"] .bg-white { background-color: rgb(var(--ink-850)); }
-:root[data-theme="obsidian"] .bg-white\/95 { background-color: rgb(var(--ink-850) / .95); }
-:root[data-theme="obsidian"] .shadow-panel { box-shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px -16px rgba(0,0,0,.7); }
+:root[data-theme="obsidian"] .bg-white, :root[data-theme="nexus"] .bg-white { background-color: rgb(var(--ink-850)); }
+:root[data-theme="obsidian"] .bg-white\/95, :root[data-theme="nexus"] .bg-white\/95 { background-color: rgb(var(--ink-850) / .95); }
+:root[data-theme="obsidian"] .shadow-panel, :root[data-theme="nexus"] .shadow-panel { box-shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px -16px rgba(0,0,0,.7); }
 html, body, #root { height: 100%; }
 body { @apply bg-ink-950 text-fog-100 font-sans antialiased; font-feature-settings: "cv11", "ss01"; }
 .num { @apply font-mono; font-variant-numeric: tabular-nums; }

@@ -1,5 +1,37 @@
 # Historique des versions
 
+## 4.1.0 — 2026-12-07 (AEGIS NEXUS, Sprint 1 : liaison MT5 mesurée, M1/M2, Telegram, MCP, publication)
+
+Rapport complet : `docs/SPRINT1_REPORT.md`. Décisions : D48 à D51.
+
+- **Liaison AEGIS ↔ MT5 mesurée** (protocole 1.4) : sonde `ping` / `pong` toutes les 5 s,
+  aller-retour mesuré sur l'horloge monotone du pont ; moyenne, médiane, p95, max, sondes
+  perdues ; « non mesuré » avec un connecteur < 1.32 (qui ignore la sonde sans erreur).
+  Panneau « Liaison AEGIS ↔ MT5 » dans *Terminal MT5*, champ `connection.link` de l'API.
+- **Connecteur MQL5 1.32** : répond aux sondes ; ne transmet plus une fiche d'instrument
+  incomplète juste après le démarrage de MT5 (défaut constaté en réel : le moteur fermait la
+  session) et la renvoie chaque seconde jusqu'à ce qu'elle soit complète.
+- **Stratégie BASE M1/M2 COULEUR** (`m1m2_color`) : M1 et M2 rouges en même temps → SELL,
+  vertes → BUY ; bougies en formation (par défaut) ou clôturées ; corps minimal, part écoulée,
+  sens autorisés, unités de 1 à 60 min ; **sans stop individuel** par défaut (protections
+  globales et stop d'urgence du Risk Guardian conservés) ; raison chiffrée de chaque signal et
+  de chaque WAIT. La bougie M1 en formation est fournie aux stratégies en direct, dans le
+  Strategy Studio, dans Quick Lab et dans le rejeu des backtests ticks.
+- **Bot Telegram en lecture seule** (`[telegram]`) : `/status /connection /results /positions
+  /history /performance /risk /help`, utilisateurs autorisés en conversation privée,
+  notifications (connexion, positions, ordres, protections, backtests, rapport périodique)
+  limitées en fréquence et dédoublonnées ; aucune commande de trading, de limite ou de mode
+  réel ; jeton dans une variable d'environnement. Guide : `docs/TELEGRAM.md`.
+- **Serveur MCP** `aegisd mcp` (JSON-RPC 2.0 sur stdio) : 15 outils, permissions `read`,
+  `analysis`, `candidates`, `backtest`, `demo` (`real` refusée), journal
+  `logs/mcp-audit.jsonl`. Guide : `docs/MCP.md`.
+- **CI / publication** : une étiquette `v*` crée la **GitHub pre-release** avec les fichiers
+  réellement produits (installateurs Windows / Linux, macOS si le runner est disponible,
+  moteurs, connecteur, `SHA256SUMS.txt`) ; les jobs macOS sont facultatifs et ne bloquent plus.
+- **Desktop** : thème **AEGIS NEXUS** (graphite profond, cyan électrique, ambre pour les
+  avertissements) ; panneau « Bot Telegram » dans *Notifications*.
+- Tests : **397 réussis, 0 échec** (`./scripts/test.sh`, Mac arm64).
+
 ## 4.0.0 — 2026-12-06 (version finale : Strategy Studio, objectifs, profils, assistant, thèmes)
 
 Guide : `docs/STRATEGY_STUDIO.md`. Décisions : D43 à D47.

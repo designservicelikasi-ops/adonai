@@ -118,7 +118,7 @@ async fn a_research_strategy_launched_by_hand_trades_in_demo_and_every_state_is_
     let v = h.snapshot();
     let id = v.studio.definitions.iter().find(|d| d.kind == "rules").map(|d| d.id.clone()).expect("rule strategy saved");
     assert!(id.starts_with("custom_"));
-    assert_eq!(v.studio.definitions.iter().filter(|d| d.kind == "named").count(), 6, "V1–V6 are always there");
+    assert_eq!(v.studio.definitions.iter().filter(|d| d.kind == "named").count(), 7, "V1–V6 and BASE M1/M2 COULEUR are always there");
     assert!(v.tick.strategies.iter().all(|s| s.stage == "research"), "no strategy is validated or Champion");
 
     // 2. launched by hand in DEMO from MONITOR (the launch obtains the DEMO grant) and in FORWARD

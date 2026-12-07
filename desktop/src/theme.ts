@@ -1,9 +1,15 @@
-// Theme: AEGIS AURORA (main) or OBSIDIAN (secondary). The engine stores the preference; the
-// local copy only avoids a flash of the wrong theme at start-up.
-export type Theme = "aurora" | "obsidian";
+// Theme: AEGIS AURORA, OBSIDIAN or NEXUS (graphite and cyan). The engine stores the preference;
+// the local copy only avoids a flash of the wrong theme at start-up.
+export type Theme = "aurora" | "obsidian" | "nexus";
+export const THEMES: Theme[] = ["aurora", "obsidian", "nexus"];
+
+export function isTheme(t: unknown): t is Theme {
+  return typeof t === "string" && (THEMES as string[]).includes(t);
+}
 
 export function currentTheme(): Theme {
-  return localStorage.getItem("aegis.theme") === "obsidian" ? "obsidian" : "aurora";
+  const t = localStorage.getItem("aegis.theme");
+  return isTheme(t) ? t : "aurora";
 }
 
 export function applyTheme(t: Theme) {

@@ -5,8 +5,10 @@
 //! exchange folder `<data_dir>/files/`.
 
 pub mod daemon;
+pub mod mcp;
 pub mod monitor;
 pub mod service;
+pub mod telegram;
 pub mod tls;
 
 use aegis_core::{Command, EngineConfig, EngineHandle};
@@ -36,6 +38,7 @@ struct ApiState {
     failures: Arc<Mutex<HashMap<IpAddr, (u32, TimestampMs)>>>,
     monitor: Option<monitor::SystemMonitor>,
     engine_cfg: Option<Arc<EngineConfig>>,
+    telegram: Option<telegram::SharedStatus>,
 }
 
 /// Compare without leaking the position of the first difference.
@@ -182,6 +185,10 @@ fn summary(st: &ApiState) -> Value {
     if let Some(m) = &st.monitor {
         out.insert("system".into(), serde_json::to_value(m.snapshot()).unwrap_or(Value::Null));
     }
+    if let Some(t) = &st.telegram {
+        let s = t.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        out.insert("telegram".into(), serde_json::to_value(s).unwrap_or(Value::Null));
+    }
     Value::Object(out)
 }
 
@@ -203,12 +210,14 @@ pub struct ApiOptions {
     /// Engine configuration, used to produce the MT5 connector settings file. Without it the
     /// `/api/v1/connector-preset` route answers 404.
     pub engine_cfg: Option<EngineConfig>,
+    /// State of the read-only Telegram bot (shown in the summary).
+    pub telegram: Option<telegram::SharedStatus>,
 }
 
 /// Router with default options: files confined to `<data_dir>/files`.
 pub fn router(engine: Arc<EngineHandle>, token: String) -> anyhow::Result<Router> {
     let data_dir = PathBuf::from(&engine.snapshot().data.db_path).parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("data"));
-    router_with(engine, ApiOptions { token, files_dir: data_dir.join("files"), monitor: None, engine_cfg: None })
+    router_with(engine, ApiOptions { token, files_dir: data_dir.join("files"), monitor: None, engine_cfg: None, telegram: None })
 }
 
 pub fn router_with(engine: Arc<EngineHandle>, opts: ApiOptions) -> anyhow::Result<Router> {
@@ -216,7 +225,7 @@ pub fn router_with(engine: Arc<EngineHandle>, opts: ApiOptions) -> anyhow::Resul
         anyhow::bail!("the API token must contain at least {MIN_TOKEN_LEN} characters");
     }
     let _ = std::fs::create_dir_all(&opts.files_dir);
-    let st = ApiState { engine, token: Arc::new(opts.token), files_dir: Arc::new(opts.files_dir), failures: Arc::new(Mutex::new(HashMap::new())), monitor: opts.monitor, engine_cfg: opts.engine_cfg.map(Arc::new) };
+    let st = ApiState { engine, token: Arc::new(opts.token), files_dir: Arc::new(opts.files_dir), failures: Arc::new(Mutex::new(HashMap::new())), monitor: opts.monitor, engine_cfg: opts.engine_cfg.map(Arc::new), telegram: opts.telegram };
     let protected = Router::new()
         .route("/api/v1/state", get(|State(st): State<ApiState>| async move { Json((*st.engine.snapshot()).clone()) }))
         .route("/api/v1/summary", get(|State(st): State<ApiState>| async move { Json(summary(&st)) }))

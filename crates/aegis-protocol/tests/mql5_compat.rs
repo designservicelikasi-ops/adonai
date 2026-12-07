@@ -164,3 +164,19 @@ fn protocol_1_3_rich_ticks_and_tick_recovery() {
     let v: serde_json::Value = serde_json::from_str(&line[65..]).unwrap();
     assert_eq!((v["t"].as_str(), v["symbol"].as_str(), v["from"].as_i64(), v["to"].as_i64()), (Some("tick_req"), Some("XAUUSD"), Some(NOW - 2_000), Some(NOW)));
 }
+
+/// Protocol 1.4 (connector 1.32): the engine's probe carries `pid` as an integer, the
+/// connector's answer is `"t":"pong","pid":N` (exactly what HandleFrame() sends).
+#[test]
+fn link_probe_round_trip_matches_the_connector() {
+    let key = derive_session_key(PSK, "client-nonce-0001", "server-nonce-0001");
+    let mut e = Session::new("sid-p".into(), key.clone(), 30_000);
+    let line = e.seal(Body::Ping { pid: 7 }, NOW).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&line[65..]).unwrap();
+    assert_eq!((v["t"].as_str(), v["pid"].as_i64()), (Some("ping"), Some(7)));
+    let mut s = Session::new("sid-p2".into(), key.clone(), 30_000);
+    let b = s.open(&mql5_frame(&key, 1, "sid-p2", r#""t":"pong","pid":7"#), NOW).unwrap().body;
+    assert_eq!(b, Body::Pong { pid: 7 });
+    let mq5 = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../mt5/AegisConnector.mq5"));
+    assert!(mq5.contains(r#"type == "ping""#) && mq5.contains(r#"JStr("t", "pong") + "," + JInt("pid", pid)"#), "connector must answer ping with pong");
+}

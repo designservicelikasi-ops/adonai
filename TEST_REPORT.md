@@ -1,10 +1,48 @@
-# Rapport de tests — AEGIS 4.0.0
+# Rapport de tests — AEGIS 4.1.0
 
-Date : 2026-12-06 (4.0.0) ; 3.0.x : 2026-12-02 et 2026-12-03 (sections A à F ci-dessous).
+Date : 2026-12-07 (4.1.0) ; 2026-12-06 (4.0.0) ; 3.0.x : 2026-12-02 et 2026-12-03 (sections A à F ci-dessous).
 Machine de développement : macOS 27 (Darwin 27.2), Apple Silicon (arm64), Rust 1.100, Node 22.
 Seuls les résultats **observés** figurent ici ; ce qui n'a pas pu être exécuté est marqué
 **NON VÉRIFIÉ** avec la raison. Historique : 223 tests (0.2.0), 306 (0.3.0), 348 (3.0.0),
-349 (3.0.1), 358 (3.0.2), **382** (4.0.0).
+349 (3.0.1), 358 (3.0.2), 382 (4.0.0), **397** (4.1.0).
+
+## 4.1.0 — résultats (2026-12-07)
+
+### Tests automatisés
+
+`./scripts/test.sh` : **397 réussis, 0 échoué** (macOS arm64, version 4.1.0, exécuté deux fois
+dont une après les corrections clippy). 15 tests ajoutés :
+
+| Où | Ce qui est vérifié |
+|---|---|
+| `aegis-core/src/latency.rs` | statistiques de l'aller-retour (médiane, p95, max, pertes, « non mesuré » sans réponse) |
+| `aegis-core/tests/e2e.rs` `link_round_trip_is_measured_on_the_bridge` | moteur réel + simulateur : les sondes reçoivent une réponse, l'aller-retour apparaît dans `connection.link` |
+| `aegis-protocol/tests/mql5_compat.rs` `link_probe_round_trip_matches_the_connector` | trames `ping` / `pong` identiques à celles du connecteur MQL5 |
+| `aegis-tick/src/color.rs` (5) | M1 et M2 rouges en formation → SELL avec raison, vertes → BUY, données manquantes / doji / spread trop large → pas de signal, mode clôturé (créneaux complets seulement), validation des paramètres |
+| `aegisd/tests/telegram.rs` (5) | commandes (avec ou sans nom du bot), autorisation (conversation privée + liste), limitation et dédoublonnage, configuration refusée sans utilisateur autorisé ou avec un événement inconnu, jeton jamais écrit dans la configuration, réponses tirées d'un vrai moteur relié au simulateur et marquées SIMULATEUR |
+| `aegisd/tests/mcp.rs` (2) | permissions analysées, `real` refusée ; contre un vrai moteur : outils listés selon les permissions, appels hors permissions refusés sans effet, candidat enregistré sans lancement, lancement DÉMO soumis à confirmation, journal d'audit |
+
+`cargo clippy --workspace --all-targets` : aucun avertissement dans le code ajouté (les 4 relevés
+ont été corrigés) ; les avertissements de style antérieurs (arguments nombreux, types complexes…)
+restent, la CI ne les rend pas bloquants.
+
+### Desktop
+
+`npm run build` (typage strict + vite) réussi ; `cargo check` de `desktop/src-tauri` réussi.
+Fenêtre native 4.1 **non ouverte** (thème NEXUS, panneaux Liaison et Bot Telegram non vus).
+
+### Essai réel MT5 (Mac / Wine, compte démo, MONITOR)
+
+Voir `docs/SPRINT1_REPORT.md` § 3 : session établie en 151 ms après le démarrage de l'EA ;
+aller-retour médian 16,4 ms (p95 17,7, 0 perte) puis 61,4 ms après redémarrage du moteur ;
+636 ticks EURUSD acceptés, 0 manquant ; CPU du moteur 3,3 %, mémoire 24–71 Mo ; fermeture de
+MT5 et redémarrage du moteur détectés et rattrapés ; M1/M2 en FORWARD : 44 SELL expliqués,
+refusés par le contrôle des coûts, 0 transaction. **Aucun ordre envoyé.**
+
+### NON VÉRIFIÉ (4.1)
+
+Telegram réel (aucun jeton) ; client MCP réel ; exécution DÉMO et latence d'ordre ; Windows
+natif ; fenêtre native 4.1 ; installateurs 4.1.0 (dépendent de la CI de l'étiquette `v4.1.0`).
 
 ## 4.0.0 — résultats (2026-12-06)
 

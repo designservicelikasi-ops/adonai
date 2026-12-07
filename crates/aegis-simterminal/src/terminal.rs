@@ -321,6 +321,8 @@ async fn run(cfg: SimTerminalConfig, mut control: mpsc::Receiver<SimControl>) ->
                             send!(Body::Tick { symbol: symbol.clone(), time, bid, ask, last: 0.0, vol: 0.0, flags: 6, tseq: 0, rec: true });
                         }
                     }
+                    // Same answer as connector 1.32: echo the probe at once.
+                    Body::Ping { pid } => send!(Body::Pong { pid }),
                     Body::Bye { reason } => return SimExit::Disconnected(format!("engine said bye: {reason}")),
                     Body::Error { code, msg } => return SimExit::Disconnected(format!("engine error {code}: {msg}")),
                     _ => {}

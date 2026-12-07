@@ -14,6 +14,7 @@
 //! aegisd [--config FILE] train-probability --symbol EURUSD --tf M5 [--origin broker|synthetic]
 //! aegisd [--config FILE] connector-preset --out AEGIS-connector.set [--host 192.168.1.20]   # MT5 settings file
 //! aegisd [--config FILE] pairing              # address, TLS fingerprint and token for AEGIS Desktop
+//! aegisd [--config FILE] mcp [--permissions read,analysis] [--url https://host:7879 --fingerprint AB:CD..]   # MCP server (stdio)
 //! aegisd [--config FILE] systemd-unit [--user aegis]   # print a systemd service file (Linux)
 //! aegisd [--config FILE] service-install | service-uninstall   # Windows service (administrator)
 //! ```
@@ -202,6 +203,7 @@ async fn async_main(args: Args) -> anyhow::Result<()> {
             println!("Ne communiquez ce jeton qu'à vous-même: il donne le contrôle du moteur.");
             Ok(())
         }
+        "mcp" => mcp(&cfg, &args),
         "systemd-unit" => {
             let exe = std::env::current_exe()?;
             let cfg_abs = std::fs::canonicalize(&config_path).unwrap_or(config_path.clone());
@@ -226,6 +228,35 @@ async fn async_main(args: Args) -> anyhow::Result<()> {
         "service-install" | "service-uninstall" | "service-run" => bail!("Windows only; on Linux use `aegisd systemd-unit`"),
         other => bail!("unknown command `{other}` (see the header of crates/aegisd/src/main.rs or docs/USER_MANUAL.md)"),
     }
+}
+
+/// MCP server on stdio, connected to the engine's control API (which must be running).
+/// The token comes from the configuration's usual source (env variable or `<data_dir>/api.token`).
+fn mcp(cfg: &EngineConfig, args: &Args) -> anyhow::Result<()> {
+    let perms = aegisd::mcp::parse_permissions(args.opts.get("permissions").map(String::as_str).unwrap_or("read,analysis")).map_err(|e| anyhow!(e))?;
+    let (token, _) = resolve_api_token(cfg)?;
+    let url = match args.opts.get("url") {
+        Some(u) => u.clone(),
+        None => format!("{}://{}", if cfg.api.tls { "https" } else { "http" }, cfg.api.listen),
+    };
+    let fingerprint = match args.opts.get("fingerprint") {
+        Some(f) => f.clone(),
+        None if url.starts_with("https://") => {
+            aegisd::tls::install_crypto_provider();
+            aegisd::tls::ensure(&cfg.engine.data_dir.join("tls"), &cfg.api.tls_names)?.fingerprint
+        }
+        None => String::new(),
+    };
+    let client = aegis_client::Client::new(&aegis_client::Endpoint { url: url.clone(), token, fingerprint }).map_err(|e| anyhow!("{e}"))?;
+    let logs = cfg.engine.data_dir.join("logs");
+    std::fs::create_dir_all(&logs)?;
+    let audit = std::fs::OpenOptions::new().create(true).append(true).open(logs.join("mcp-audit.jsonl"))?;
+    eprintln!("AEGIS MCP: moteur {url}, permissions {}", perms.iter().map(|p| p.as_str()).collect::<Vec<_>>().join(","));
+    if let Err(e) = client.health() {
+        eprintln!("AEGIS MCP: le moteur ne répond pas encore ({e}) ; les outils renverront l'erreur tant qu'il est arrêté");
+    }
+    aegisd::mcp::McpServer::new(client, perms, Some(audit)).serve_stdio()?;
+    Ok(())
 }
 
 async fn run(cfg: EngineConfig, simulator: bool) -> anyhow::Result<()> {

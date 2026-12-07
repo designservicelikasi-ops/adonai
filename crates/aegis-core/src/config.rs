@@ -103,6 +103,42 @@ impl Default for OpsSection {
     }
 }
 
+/// Read-only Telegram bot (`aegisd run`): answers /status, /results... from the engine's real
+/// state, only to the listed Telegram users. It has NO command that trades, changes the risk
+/// limits or the mode. The token comes from the environment variable `ops.telegram_token_env`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct TelegramSection {
+    pub bot_enabled: bool,
+    /// Numeric Telegram user ids allowed to read (ask @userinfobot). Everyone else is refused
+    /// and the attempt is logged (id only).
+    pub allowed_user_ids: Vec<i64>,
+    /// Events sent to the allowed users: "connection", "positions", "orders", "protections",
+    /// "backtests", "report". Empty = no notification.
+    pub notify: Vec<String>,
+    /// Periodic results report (needs "report" in `notify`), minutes. 0 = off.
+    pub report_interval_min: u32,
+    /// At most this many notifications per minute; identical texts within 10 minutes are sent once.
+    pub max_notifications_per_minute: u32,
+    /// Long-polling wait of `getUpdates`, seconds.
+    pub poll_timeout_s: u64,
+}
+
+impl Default for TelegramSection {
+    fn default() -> Self {
+        TelegramSection {
+            bot_enabled: false,
+            allowed_user_ids: Vec::new(),
+            notify: ["connection", "positions", "orders", "protections", "backtests"].map(String::from).to_vec(),
+            report_interval_min: 0,
+            max_notifications_per_minute: 6,
+            poll_timeout_s: 25,
+        }
+    }
+}
+
+pub const TELEGRAM_EVENTS: [&str; 6] = ["connection", "positions", "orders", "protections", "backtests", "report"];
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default, deny_unknown_fields)]
 pub struct LearningSection {
@@ -168,6 +204,8 @@ pub struct EngineConfig {
     /// Micro-profit brain: target choice in a net gain range, lessons from real trades.
     pub brain: aegis_brain::BrainConfig,
     pub ops: OpsSection,
+    /// Read-only Telegram bot (results on a phone).
+    pub telegram: TelegramSection,
     pub safety: SafetySection,
     pub autonomy: AutonomySection,
     /// Market regime, multi-timeframe and opportunity scanner settings.
@@ -274,6 +312,18 @@ impl EngineConfig {
         }
         if self.ops.telegram_token_env.is_empty() || !self.ops.telegram_token_env.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
             return bad("ops.telegram_token_env must be an environment variable name".into());
+        }
+        if self.telegram.bot_enabled && self.telegram.allowed_user_ids.is_empty() {
+            return bad("telegram.bot_enabled needs at least one id in telegram.allowed_user_ids".into());
+        }
+        if self.telegram.allowed_user_ids.iter().any(|id| *id <= 0) {
+            return bad("telegram.allowed_user_ids must be positive Telegram user ids".into());
+        }
+        if let Some(e) = self.telegram.notify.iter().find(|e| !TELEGRAM_EVENTS.contains(&e.as_str())) {
+            return bad(format!("telegram.notify: unknown event `{e}` (allowed: {})", TELEGRAM_EVENTS.join(", ")));
+        }
+        if !(1..=50).contains(&self.telegram.poll_timeout_s) || !(1..=60).contains(&self.telegram.max_notifications_per_minute) || self.telegram.report_interval_min > 7 * 24 * 60 {
+            return bad("telegram settings out of range (poll_timeout_s 1..50, max_notifications_per_minute 1..60, report_interval_min ≤ 10080)".into());
         }
         if self.ops.backup_interval_hours > 24 * 30 || !(1..=1_000).contains(&self.ops.backup_keep) || !(5..=86_400).contains(&self.ops.disconnect_alert_s) {
             return bad("ops settings out of range".into());

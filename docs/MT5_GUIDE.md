@@ -1,10 +1,24 @@
-# Guide MetaTrader 5 (AEGIS 3.0.2, connecteur 1.31, protocole 1.3)
+# Guide MetaTrader 5 (AEGIS 4.1, connecteur 1.32, protocole 1.4)
 
 ## Ce que fait le connecteur
 
 `mt5/AegisConnector.mq5` est un Expert Advisor qui ne décide jamais rien : il transmet les
 données du terminal au moteur AEGIS et exécute **seulement** les instructions authentifiées,
 non expirées et non dupliquées.
+
+Nouveau en 1.32 (AEGIS 4.1) :
+
+- **Sonde de liaison** : le moteur envoie `ping` toutes les 5 s, le connecteur répond `pong`.
+  *Terminal MT5 → Liaison AEGIS ↔ MT5* affiche l'aller-retour (dernier, moyenne, médiane, p95,
+  max) et les sondes perdues. Mesure locale : ni broker ni marché. Avec un connecteur 1.31 :
+  « non mesuré ».
+- **Fiche d'instrument complète seulement** : juste après le démarrage de MT5, une valeur de la
+  fiche (point, valeur du tick, volumes…) peut être nulle ; la 1.31 l'envoyait et le moteur
+  fermait la session. La 1.32 la retient (« specification of … not loaded by the terminal yet … retry in 1 s »
+  dans le journal de l'EA) et la renvoie chaque seconde.
+- Mise à jour : copier `AegisConnector.mq5` (et `AegisProtocol.mqh`) dans
+  `MQL5/Experts/AEGIS/`, compiler, **retirer l'EA du graphique puis le remettre** ; le journal
+  doit afficher `AegisConnector 1.32`.
 
 Nouveau en 1.31 (AEGIS 3.0.2) :
 
@@ -145,6 +159,12 @@ explicitement d'un autre risque par transaction).
 (`[safety] live_trading_enabled = false`) et n'est jamais restauré après un redémarrage.
 
 ## Ce qui a été vérifié et ce qui ne l'a pas été
+
+- **1.32 (2026-12-07)** : 0 erreur, 0 avertissement (MetaEditor build 6368 sous Wine) ;
+  connecté en réel (compte démo, MONITOR) : session en 151 ms, aller-retour médian 16,4 ms
+  (p95 17,7 ms) puis 61,4 ms après un redémarrage du moteur, 0 sonde perdue, 0 tick manquant ;
+  fermeture de MT5 et redémarrage du moteur rattrapés. Détails : `docs/SPRINT1_REPORT.md`.
+  **Non vérifié** : renvoi de la fiche incomplète en réel (non reproduit), Windows natif.
 
 - Compilation MQL5 1.31 : 0 erreur, 0 avertissement par MetaEditor (build 6368) sous Wine
   sur le Mac le 2026-12-03 ; vérifiée aussi par la CI à chaque version (voir TEST_REPORT.md).

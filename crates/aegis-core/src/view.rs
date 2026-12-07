@@ -53,6 +53,9 @@ pub struct ConnectionView {
     pub last_rx_ms: TimestampMs,
     pub frames_in: u64,
     pub frames_out: u64,
+    /// AEGIS <-> MT5 link round trip (Ping/Pong, connector 1.32+), separate from order latency.
+    #[serde(default)]
+    pub link: crate::latency::LinkLatencyView,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]

@@ -126,11 +126,12 @@ Une seule violation **ferme la session**. Conséquences :
 | `deal` | `deal`, `position`, `symbol`, `side`, `volume`, `price`, `profit`, `swap`, `commission`, `time`, `comment`, `origin` | Clôture (totale ou partielle) constatée chez le broker. |
 | `balance_op` | `deal`, `amount`, `time` | Dépôt, retrait ou crédit. |
 | `result` | `cid`, `ok`, `retcode`, `ticket`, `price`, `volume`, `msg`, `broker_us` (1.2 : durée de `OrderSend` en µs, 0 si le broker n'a pas été appelé) | Réponse du broker à une instruction `order`. |
+| `pong` | `pid` | 1.4 : réponse à `ping`. |
 | `bar` | `symbol`, `tf`, `time`, `open`, `high`, `low`, `close`, `volume`, `spread`, `last` | Bougie historique, en réponse à `history_req`. |
 
 **Niveaux de fonctionnalités.** L'enveloppe reste en version `v = 1`. Les champs ajoutés sont
 facultatifs : 1.1 (`spec.currency_base`, `spec.freeze_level`, `deal.fee`), 1.2
-(`account.margin_mode`, `result.broker_us`, connecteur 1.20). Un connecteur plus ancien reste
+(`account.margin_mode`, `result.broker_us`, connecteur 1.20), 1.4 (`ping` / `pong`, connecteur 1.32). Un connecteur plus ancien reste
 accepté ; un mode de compte absent est traité comme *netting* (prudent).
 
 `side` vaut `buy` ou `sell`. `kind` vaut `market`, `limit` ou `stop`. `tf` vaut `M1`, `M5`,
@@ -152,8 +153,9 @@ ordre a été exécuté même si la position a été ouverte et clôturée avant
 | `welcome` | `nonce` | Réponse au `hello`. |
 | `order` | `cid`, `auth_id`, `action`, `symbol`, `side`, `kind`, `volume`, `price`, `sl`, `tp`, `deviation`, `ticket`, `expires`, `magic` | Instruction de trading. |
 | `history_req` | `symbol`, `tf`, `count` | Demande de bougies (le connecteur en renvoie 5 000 au plus). |
+| `ping` | `pid` | 1.4 (moteur 4.1, connecteur 1.32) : sonde de liaison toutes les 5 s ; le connecteur répond `pong` avec le même `pid`. L'aller-retour est mesuré par le moteur seul (horloge monotone). Un connecteur plus ancien ignore la sonde (« non mesuré »). |
 
-Un terminal qui envoie `order`, `history_req`, `welcome` ou un second `hello` voit sa session
+Un terminal qui envoie `order`, `history_req`, `welcome`, `ping` ou un second `hello` voit sa session
 fermée : ces messages n'existent que dans le sens moteur → connecteur.
 
 ## 7. Validation du contenu

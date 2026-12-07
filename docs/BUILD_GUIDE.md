@@ -48,14 +48,16 @@ Windows ; `deb/`, `rpm/`, `appimage/` sous Linux ; `macos/AEGIS.app` sous macOS.
 
 | Job | Plateformes | Produit |
 |---|---|---|
-| `test` | Ubuntu 22.04, Windows, macOS 14 | tests + clippy, journaux |
+| `test` | Ubuntu 22.04, Windows | tests + clippy, journaux |
+| `test-macos`, `desktop-macos` | macOS 14 (facultatifs, 4.1) | tests ; `.dmg` non signé vérifié par `hdiutil` ; n'empêchent pas la publication si GitHub annule le runner |
 | `server` | Ubuntu 22.04, Windows | `aegisd` release, test de fumée (simulateur + API TLS), archive serveur |
 | `desktop` | Ubuntu 22.04, Windows | installateurs Tauri, sommes SHA-256, installation et désinstallation automatiques |
 | `mql5` | Windows | installation silencieuse de MT5, compilation `AegisConnector.mq5` et `AegisSelfTest.mq5` avec MetaEditor |
-| `release` | sur une étiquette `v*` | dossier `RELEASES/` (fichiers réellement produits uniquement) |
+| `release` | sur une étiquette `v*` | dossier `RELEASES/` (fichiers réellement produits uniquement) et, depuis la 4.1, **GitHub pre-release** `v*` avec ces fichiers (voir `docs/RELEASE_AND_DEPLOYMENT.md`) |
 
 Les versions sont identifiées par `version` dans `Cargo.toml` (moteur) et
 `desktop/src-tauri/tauri.conf.json` (application). Chaque job publie ses journaux.
 
-Pour lancer le pipeline : pousser le dépôt sur GitHub (aucun dépôt distant n'est configuré
-aujourd'hui), puis *Actions → build → Run workflow*, ou créer une étiquette `v0.2.0`.
+Pour lancer le pipeline : *Actions → build → Run workflow* (sans publication), ou pousser une
+étiquette `vX.Y.Z` (publication de la pré-version) :
+`git tag -a v4.1.0 -m "AEGIS 4.1.0" && git push origin v4.1.0`.

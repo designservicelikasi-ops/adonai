@@ -36,6 +36,7 @@ pub(crate) struct Conn {
     pub last_rx_ms: TimestampMs,
     pub frames_in: u64,
     pub frames_out: u64,
+    pub link: crate::latency::LinkStats,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -688,7 +689,7 @@ impl Engine {
                     if sim { "SIMULATEUR (adaptateur de test)" } else { "terminal MT5" },
                     info.login, info.server, info.trade_mode.as_str()
                 ));
-                self.conn = Some(Conn { id: conn, info, peer, connected_ms: now, last_rx_ms: now, frames_in: 0, frames_out: 0 });
+                self.conn = Some(Conn { id: conn, info, peer, connected_ms: now, last_rx_ms: now, frames_in: 0, frames_out: 0, link: Default::default() });
                 for s in self.tick.symbols.values_mut() {
                     s.seq.reset_sequence();
                 }
@@ -706,6 +707,14 @@ impl Engine {
                     self.log(if violation { "error" } else { "warn" }, "bridge", format!("terminal déconnecté: {reason}"));
                     if self.mode == Mode::LiveAuto {
                         self.set_mode(Mode::Monitor, "déconnexion du terminal").await;
+                    }
+                }
+            }
+            BridgeEvent::Link { conn, rtt_us } => {
+                if let Some(c) = self.conn.as_mut().filter(|c| c.id == conn) {
+                    c.link.record(rtt_us, now_ms());
+                    if rtt_us.is_some() {
+                        c.last_rx_ms = now_ms();
                     }
                 }
             }
@@ -1368,6 +1377,7 @@ impl Engine {
                 last_rx_ms: c.last_rx_ms,
                 frames_in: c.frames_in,
                 frames_out: c.frames_out,
+                link: c.link.view(),
             }),
             bridge: self.bridge_stats.clone(),
             account: self.account.clone(),

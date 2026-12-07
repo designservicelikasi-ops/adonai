@@ -666,6 +666,7 @@ impl Engine {
             minutes_since_major_news: since,
             bars: std::sync::Arc::new(ctx_bars(&self.market.candles_tail(symbol, Timeframe::M1, 300))),
             bars_tf: "M1".into(),
+            forming_m1: None,
         }
     }
 
@@ -675,7 +676,9 @@ impl Engine {
         if f.ts_ms - st.last_decision.as_ref().map(|d| d.ts_ms).unwrap_or(0) < cfg.fusion.min_interval_ms {
             return;
         }
-        let ctx = st.context.clone();
+        let mut ctx = st.context.clone();
+        // The context is refreshed once per second; the candle in progress is taken now.
+        ctx.forming_m1 = self.market.forming(symbol, Timeframe::M1).map(|c| ctx_bars(&[c])[0]);
         let mode = self.mode;
         let registry_weights: HashMap<String, f64> = {
             let r = if self.data_origin_key() == "synthetic" { self.tick.synthetic.as_ref() } else { self.tick.broker.as_ref() };

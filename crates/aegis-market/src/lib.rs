@@ -229,6 +229,11 @@ impl MarketEngine {
         self.symbols.get(symbol).and_then(|m| m.series.get(&tf)).map(|s| s.tail(n)).unwrap_or_default()
     }
 
+    /// The bar in progress (built from every live tick, on the Bid like MT5), if any.
+    pub fn forming(&self, symbol: &str, tf: Timeframe) -> Option<Candle> {
+        self.symbols.get(symbol).and_then(|m| m.builders.get(&tf)).and_then(|b| b.current().copied())
+    }
+
     pub fn candles(&self, symbol: &str, tf: Timeframe) -> Vec<Candle> {
         self.symbols.get(symbol).and_then(|m| m.series.get(&tf)).map(|s| s.to_vec()).unwrap_or_default()
     }

@@ -24,6 +24,10 @@ pub enum BridgeEvent {
     Disconnected { conn: u64, reason: String, violation: bool },
     /// A connection attempt that never became a session.
     Refused { peer: String, reason: String },
+    /// Link round trip engine -> connector -> engine, measured by the bridge on its monotonic
+    /// clock (`Ping`/`Pong`, protocol 1.4). `None`: the probe got no answer within
+    /// `PING_TIMEOUT` (always the case with connectors older than 1.32, which ignore it).
+    Link { conn: u64, rtt_us: Option<i64> },
 }
 
 #[derive(Clone)]
@@ -35,6 +39,10 @@ pub struct BridgeConfig {
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 const HEARTBEAT_EVERY: Duration = Duration::from_secs(2);
+/// Round-trip probes: one every `PING_EVERY`, given up after `PING_TIMEOUT`.
+const PING_EVERY: Duration = Duration::from_secs(5);
+const PING_TIMEOUT: Duration = Duration::from_secs(10);
+const MAX_PINGS_IN_FLIGHT: usize = 8;
 /// Connections allowed to be in the handshake at the same time (unauthenticated peers).
 const MAX_PENDING_HANDSHAKES: usize = 4;
 /// How long a replacing connection waits for the previous session to be released.
@@ -221,6 +229,10 @@ async fn connection(
     }
 
     let mut heartbeat = tokio::time::interval(HEARTBEAT_EVERY);
+    let mut ping = tokio::time::interval_at(tokio::time::Instant::now() + Duration::from_secs(1), PING_EVERY);
+    ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut next_pid = 0u64;
+    let mut in_flight: std::collections::VecDeque<(u64, std::time::Instant)> = std::collections::VecDeque::new();
     let mut last_rx = now_ms();
     let (reason, violation) = loop {
         tokio::select! {
@@ -235,9 +247,19 @@ async fn connection(
                         last_rx = now_ms();
                         match env.body {
                             Body::Heartbeat {} => {}
+                            Body::Pong { pid } => {
+                                if let Some(i) = in_flight.iter().position(|(p, _)| *p == pid) {
+                                    let (_, sent) = in_flight.remove(i).expect("position found");
+                                    let rtt_us = i64::try_from(sent.elapsed().as_micros()).unwrap_or(i64::MAX);
+                                    if events.send(BridgeEvent::Link { conn, rtt_us: Some(rtt_us) }).await.is_err() {
+                                        break ("moteur arrêté".to_string(), false);
+                                    }
+                                }
+                                // An unknown or late pid is ignored (already counted as lost).
+                            }
                             Body::Bye { reason } => break (format!("le terminal s'est déconnecté: {reason}"), false),
                             // Engine-only messages are not accepted from a terminal.
-                            Body::Order { .. } | Body::HistoryReq { .. } | Body::TickReq { .. } | Body::Welcome { .. } | Body::Hello { .. } => {
+                            Body::Order { .. } | Body::HistoryReq { .. } | Body::TickReq { .. } | Body::Ping { .. } | Body::Welcome { .. } | Body::Hello { .. } => {
                                 let _ = send(&mut session, &mut wr, Body::Error { code: "unexpected".into(), msg: "message not allowed in this direction".into() }).await;
                                 break ("message interdit dans ce sens".to_string(), true);
                             }
@@ -267,6 +289,24 @@ async fn connection(
             _ = stop.notified() => {
                 let _ = send(&mut session, &mut wr, Body::Bye { reason: "replaced by a new connection of the same account".into() }).await;
                 break ("remplacée par une nouvelle connexion du même compte".to_string(), false);
+            }
+            _ = ping.tick() => {
+                let mut lost = 0;
+                while in_flight.front().is_some_and(|(_, t)| t.elapsed() >= PING_TIMEOUT) || in_flight.len() >= MAX_PINGS_IN_FLIGHT {
+                    in_flight.pop_front();
+                    lost += 1;
+                }
+                for _ in 0..lost {
+                    if events.send(BridgeEvent::Link { conn, rtt_us: None }).await.is_err() {
+                        break;
+                    }
+                }
+                next_pid += 1;
+                // Sent time taken just before sealing: sealing (HMAC) is part of the measured path.
+                in_flight.push_back((next_pid, std::time::Instant::now()));
+                if let Err(e) = send(&mut session, &mut wr, Body::Ping { pid: next_pid }).await {
+                    break (format!("envoi impossible: {e}"), false);
+                }
             }
             _ = heartbeat.tick() => {
                 if now_ms() - last_rx > cfg.peer_timeout_ms {

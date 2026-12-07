@@ -301,6 +301,9 @@ impl TickStrategy for Variant {
     fn diagnostics(&self) -> Option<Value> {
         self.inner.diagnostics()
     }
+    fn wait_reason(&self, symbol: &str) -> Option<String> {
+        self.inner.wait_reason(symbol)
+    }
     fn feedback(&self, v: &Value) {
         self.inner.feedback(v)
     }
@@ -858,7 +861,9 @@ impl Engine {
     }
 
     async fn studio_evaluate(&mut self, l: &Launch, symbol: &str, f: &TickFeatures, now: TimestampMs) {
-        let ctx = self.tick.symbols.get(symbol).map(|s| s.context.clone()).unwrap_or_default();
+        let mut ctx = self.tick.symbols.get(symbol).map(|s| s.context.clone()).unwrap_or_default();
+        // The context is refreshed once per second; the M1 candle in progress is taken now.
+        ctx.forming_m1 = self.market.forming(symbol, Timeframe::M1).map(|c| crate::tickflow::ctx_bars(&[c])[0]);
         let (regime, regime_detail) = aegis_tick::indic::classify(ctx.bars.as_slice(), &aegis_tick::indic::RegimeParams::default());
         let mid = (f.bid + f.ask) / 2.0;
         let mut sig = StudioSignal {
@@ -896,6 +901,7 @@ impl Engine {
         let key = (l.launch_id.clone(), symbol.to_string());
         let Some(r) = self.studio.runners.get_mut(&key) else { return };
         let signal = r.strategy.evaluate(f, &ctx);
+        let wait_why = if signal.is_none() { r.strategy.wait_reason(symbol) } else { None };
         // V6: say which strategy is active, and log every switch (never silent).
         let mut switch = None;
         if let Some(sel) = r.strategy.diagnostics().and_then(|d| d.get("selections").cloned()).and_then(|v| v.as_array().cloned()).and_then(|a| a.into_iter().find(|x| x["symbol"] == symbol)) {
@@ -917,7 +923,7 @@ impl Engine {
         }
         let Some(s) = signal else {
             sig.state = SignalState::Wait;
-            sig.reasons.push("conditions de la stratégie non réunies".into());
+            sig.reasons.push(wait_why.unwrap_or_else(|| "conditions de la stratégie non réunies".into()));
             if let Some(diag) = self.studio_wait_detail(&l.strategy_id, f, &ctx) {
                 sig.rejections.extend(diag);
             }
@@ -1210,7 +1216,9 @@ impl Engine {
                 Ok(s) => s,
                 Err(_) => continue,
             };
-            let sig = fresh.evaluate(f, &st.context);
+            let mut cx = st.context.clone();
+            cx.forming_m1 = self.market.forming(sym, Timeframe::M1).map(|c| crate::tickflow::ctx_bars(&[c])[0]);
+            let sig = fresh.evaluate(f, &cx);
             let mut detail = Vec::new();
             if let Some(d) = fresh.diagnostics() {
                 if let Some(last) = d.get("last").and_then(Value::as_array).and_then(|a| a.first()) {

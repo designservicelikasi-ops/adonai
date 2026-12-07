@@ -37,6 +37,10 @@ pub struct MarketContext {
     /// Timeframe of `bars` ("M1" by default).
     #[serde(default)]
     pub bars_tf: String,
+    /// The M1 candle in progress (Bid, built from every tick), refreshed at each evaluation.
+    /// `None` when unknown (no tick yet in this minute, or replay without it).
+    #[serde(default)]
+    pub forming_m1: Option<crate::indic::CtxBar>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

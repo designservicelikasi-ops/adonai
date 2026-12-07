@@ -1,4 +1,4 @@
-# Strategy Studio, objectifs, profils et assistant (AEGIS 4.0)
+# Strategy Studio, objectifs, profils et assistant (AEGIS 4.0 / 4.1)
 
 Ce guide décrit ce que la version 4.0 ajoute : les six stratégies nommées V1 à V6, les
 stratégies personnelles, le Quick Lab, les lancements manuels, les états de signal, les
@@ -26,6 +26,36 @@ Les paramètres de chacune se modifient dans *Strategy Studio → Strategy Build
 précédentes restent consultables et restaurables (« Versions » → « Revenir »). « Dupliquer »
 crée une variante indépendante. « Archiver » retire la stratégie des listes sans la supprimer.
 « Exporter » / « Importer » échangent une stratégie au format JSON `aegis-strategy`.
+
+### BASE M1/M2 COULEUR (4.1, `m1m2_color`)
+
+Règle de base : une bougie **rouge** (clôture < ouverture) = vendeurs dominants, une bougie
+**verte** = acheteurs dominants. Quand M1 **et** M2 sont rouges en même temps → **SELL** ;
+vertes en même temps → **BUY** ; sinon **WAIT** avec la raison (« M1 verte, M2 rouge —
+couleurs différentes », « M1 sans couleur, M2 rouge — corps trop petit, pas de couleur »,
+« M2 illisible : … (trou de données) », « spread … > maximum … »…).
+
+| Paramètre | Défaut | Rôle |
+|---|---|---|
+| `timeframes_min` | `[1, 2]` | unités qui doivent être d'accord (1 à 4 parmi 1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30, 60 min) |
+| `use_forming` | `true` | lire les bougies **en formation** (direct) ; `false` = dernières bougies clôturées |
+| `min_body_points` | `0` | un corps inférieur ou égal n'a pas de couleur (doji) |
+| `min_elapsed_share` | `0` | part minimale écoulée de la bougie la plus courte avant d'utiliser sa couleur |
+| `allow_buy`, `allow_sell` | `true` | sens autorisés |
+| `exits` | cible 8 pts mini, `no_individual_stop = true` | cible, distance de dimensionnement, spread maximal |
+
+- La bougie M1 en formation est construite par le moteur à partir de chaque tick (Bid, comme
+  MT5) ; une M2 en formation = la M1 clôturée de son créneau + la M1 en cours. Une minute
+  manquante ne donne aucune couleur : un trou de données n'est jamais comblé.
+- La stratégie **propose un sens** ; le contrôle des coûts, le Risk Guardian et l'autorisation
+  du mode décident. Exemple réel (EURUSD démo, 2026-12-07) : 44 SELL expliqués, tous en
+  NO TRADE car « cible 8–12 pts < 2,0 × coûts 11–13 pts » : relever `exits.tp_min_points`
+  pour un instrument dont le spread est de cet ordre.
+- **Sans stop individuel** par défaut (RISQUE ÉLEVÉ) : les protections globales (perte du jour,
+  exposition, volume, positions, spread, données périmées, arrêt d'urgence) et le stop
+  d'urgence du Risk Guardian chez le broker restent actifs (D46, D49).
+- Une couleur est une observation, **pas une probabilité ni une certitude** : aucune
+  performance n'est connue pour cette stratégie.
 
 ## 2. Stratégies personnelles (Strategy Builder)
 
@@ -174,8 +204,9 @@ par l'assistant échoue si aucune autorisation DÉMO n'est déjà active.
 
 ## 9. Thèmes
 
-*Settings → Apparence* : **AEGIS AURORA** (principal : blanc cassé, or, graphite) ou
-**OBSIDIAN** (secondaire : noir profond et or). La préférence est enregistrée par le moteur
+*Settings → Apparence* : **AEGIS AURORA** (principal : blanc cassé, or, graphite),
+**OBSIDIAN** (noir profond et or) ou **AEGIS NEXUS** (4.1 : graphite profond, cyan électrique,
+ambre pour les avertissements). La préférence est enregistrée par le moteur
 (commande `set_ui_prefs`) et conservée après redémarrage, pour toutes les fenêtres.
 
 ## 10. Commandes de l'API

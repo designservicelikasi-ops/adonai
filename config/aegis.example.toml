@@ -178,6 +178,14 @@ telegram_chat_id = ""            # chat Telegram recevant chaque alerte, ex. "-1
 telegram_token_env = "AEGIS_TELEGRAM_TOKEN"  # variable d'environnement contenant le jeton du bot (jamais dans ce fichier)
 disconnect_alert_s = 60          # alerte si MT5 est déconnecté en mode automatique
 
+[telegram]                       # bot Telegram EN LECTURE SEULE (résultats sur téléphone) — docs/TELEGRAM.md
+bot_enabled = false              # true : le moteur répond à /status, /results, /positions… (jeton : variable ops.telegram_token_env)
+allowed_user_ids = []            # identifiants Telegram NUMÉRIQUES autorisés (via @userinfobot), ex. [123456789] ; vide = personne
+notify = ["connection", "positions", "orders", "protections", "backtests"]  # + "report" pour un rapport périodique
+report_interval_min = 0          # rapport des résultats toutes les N minutes (avec "report") ; 0 = désactivé
+max_notifications_per_minute = 6 # limite de fréquence ; un même texte n'est envoyé qu'une fois par 10 min
+poll_timeout_s = 25              # attente de getUpdates (secondes)
+
 [safety]
 live_trading_enabled = false     # LIVE AUTO est impossible tant que ceci vaut false
 

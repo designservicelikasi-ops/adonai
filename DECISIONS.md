@@ -287,3 +287,31 @@ AEGIS AURORA (blanc cassé, or, graphite) est le thème principal ; OBSIDIAN (no
 secondaire. La préférence est enregistrée par le moteur (`set_ui_prefs`) pour que toutes les
 fenêtres et tous les postes connectés au même moteur l'affichent ; une copie locale évite
 seulement un flash au démarrage.
+
+## D48 — L'aller-retour MT5 est mesuré par le moteur, pas par le connecteur
+
+La sonde `ping` porte un identifiant ; seul le pont (horloge monotone) date l'envoi et la
+réponse. Le connecteur ne fait que renvoyer l'identifiant : aucune horloge du terminal ou de
+Wine n'entre dans la mesure. Un connecteur ancien ignore la sonde ; la mesure est alors
+affichée « non mesurée » au lieu d'une valeur inventée.
+
+## D49 — La stratégie M1/M2 propose un sens, rien de plus
+
+`m1m2_color` ne fixe ni volume, ni autorisation, ni limite. Le contrôle des coûts, le Risk
+Guardian et l'autorisation du mode décident ensuite. Par défaut, pas de stop individuel ; le
+stop d'urgence du Risk Guardian chez le broker et les protections globales restent actifs et ne
+peuvent pas être désactivés depuis la stratégie (cohérent avec D46).
+
+## D50 — Telegram et MCP ne peuvent pas trader en réel
+
+Le bot Telegram est en lecture seule. Le serveur MCP refuse la permission `real` ; sa permission
+la plus haute (`demo`) exige un compte de démonstration, la phrase `DEMO` et une autorisation
+DÉMO existante. Ni l'un ni l'autre ne peut modifier une limite de risque ni activer le mode réel.
+
+## D51 — Publication : seuls les fichiers réellement produits
+
+Le job `release` de la CI ne publie que ce que les jobs précédents ont construit et vérifié ; un
+installateur absent (par exemple macOS si GitHub annule le runner) n'est pas remplacé par un
+fichier fabriqué ailleurs. La version est une **pré-version** tant qu'aucune exécution DÉMO
+complète n'a été validée.
+

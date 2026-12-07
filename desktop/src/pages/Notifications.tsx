@@ -55,9 +55,37 @@ export default function Notifications({ s, refresh }: { s: Json; refresh: () => 
           </div>
         )}
       </Panel>
+      <TelegramBot t={s?.telegram} />
       <div className="mt-4">
         <Note>Envoi externe (configuration du serveur, section <span className="font-mono">[ops]</span>) : webhook JSON en https (<span className="font-mono">alert_webhook_url</span>) et/ou Telegram (<span className="font-mono">telegram_chat_id</span> ; le jeton du bot se met dans la variable d'environnement <span className="font-mono">AEGIS_TELEGRAM_TOKEN</span>, jamais dans un fichier). Le bouton ci-dessus indique ce qui a été envoyé. Le moteur garde les 100 dernières alertes en mémoire.</Note>
       </div>
     </div>
+  );
+}
+
+/** Read-only Telegram bot run by the engine (`[telegram]` in the server configuration). */
+function TelegramBot({ t }: { t: Json }) {
+  const state = !t ? "inconnu" : !t.enabled ? "désactivé" : t.running ? "en marche" : "arrêté";
+  return (
+    <Panel title="Bot Telegram (lecture seule)" className="mt-4"
+      right={<Badge tone={!t ? "muted" : t.running && !t.last_error ? "ok" : t.enabled ? "warn" : "muted"} dot>{state}</Badge>}>
+      {!t ? (
+        <EmptyBox>État du bot non fourni par ce moteur (moteur intégré au bureau ou version antérieure).</EmptyBox>
+      ) : (
+        <>
+          <Grid cols={4}>
+            <StatCard label="Bot" value={t.bot_username ? `@${t.bot_username}` : "—"} sub={`${t.allowed_users} utilisateur(s) autorisé(s)`} />
+            <StatCard label="Commandes servies" value={t.commands_answered} sub={t.last_command_ms ? `dernière ${ago(t.last_command_ms)}` : "aucune"} />
+            <StatCard label="Accès refusés" value={t.refused} sub="identifiants non autorisés" tone={t.refused ? "text-warn-400" : undefined} />
+            <StatCard label="Notifications" value={t.notifications_sent} sub={`${t.notifications_dropped} retenues (fréquence / doublons)`} />
+          </Grid>
+          {t.last_error && <div className="mt-3"><Note tone="warn">Dernière erreur : {t.last_error}</Note></div>}
+          <p className="mt-3 text-xs text-fog-400">
+            Commandes : /status, /connection, /results, /positions, /history, /performance, /risk, /help. Événements notifiés : {(t.notify ?? []).join(", ") || "aucun"}.
+            Le bot ne peut ni passer d'ordre, ni modifier une limite, ni activer le mode réel. Réglages : section <span className="font-mono">[telegram]</span> du fichier de configuration du moteur (docs/TELEGRAM.md).
+          </p>
+        </>
+      )}
+    </Panel>
   );
 }

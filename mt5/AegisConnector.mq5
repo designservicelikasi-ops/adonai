@@ -7,10 +7,12 @@
 //|                                                                  |
 //| Protocol 1.3 (AEGIS 3.0): every tick is read with CopyTicks and   |
 //| numbered; lost ranges are re-read with CopyTicksRange.            |
+//| Protocol 1.4 (connector 1.32): answers the engine's link probe    |
+//| (ping -> pong) so AEGIS can measure the local round trip.         |
 //| Compiled by the CI (MetaEditor); validate on a DEMO account first.|
 //+------------------------------------------------------------------+
 #property copyright "AEGIS"
-#property version   "1.31"
+#property version   "1.32"
 #property strict
 #property description "AEGIS connector: authenticated bridge to the AEGIS risk engine."
 
@@ -50,6 +52,8 @@ long   g_server_offset_ms = 0;
 string g_symbols[];
 long   g_last_tick_msc[];
 long   g_tick_seq[];          // protocol 1.3: per-symbol tick number on this connection
+bool   g_spec_sent[];         // 1.32: specification sent on this connection (retried until complete)
+ulong  g_last_spec_retry_ms = 0;
 ulong  g_ticks_sent = 0;
 ulong  g_ticks_recovered = 0;
 
@@ -99,6 +103,7 @@ int OnInit()
    int n = StringSplit(list, ',', g_symbols);
    ArrayResize(g_last_tick_msc, n);
    ArrayResize(g_tick_seq, n);
+   ArrayResize(g_spec_sent, n);
    for(int i = 0; i < n; i++)
      {
       StringTrimLeft(g_symbols[i]);
@@ -113,7 +118,7 @@ int OnInit()
      }
    UpdateServerOffset();
    EventSetMillisecondTimer(MathMax(50, InpTimerMs));
-   Print("AEGIS connector 1.31 started; engine ", InpHost, ":", InpPort, "; account type: ", TradeModeName());
+   Print("AEGIS connector 1.32 started; engine ", InpHost, ":", InpPort, "; account type: ", TradeModeName());
    return INIT_SUCCEEDED;
   }
 
@@ -244,7 +249,7 @@ bool Connect()
    string hello = JStr("t", "hello") + "," + JStr("nonce", nonce) + "," + JStr("terminal", "mt5") + "," +
                   JInt("login", AccountInfoInteger(ACCOUNT_LOGIN)) + "," + JStr("server", AccountInfoString(ACCOUNT_SERVER)) + "," +
                   JStr("trade_mode", TradeModeName()) + "," +
-                  JStr("build", "AegisConnector 1.31 / MT5 build " + IntegerToString(TerminalInfoInteger(TERMINAL_BUILD)));
+                  JStr("build", "AegisConnector 1.32 / MT5 build " + IntegerToString(TerminalInfoInteger(TERMINAL_BUILD)));
    if(!SendRaw(AegisSealFrame(g_psk, "hello-" + nonce, NowMs(), 0, "", hello)))
       return false;
 
@@ -281,7 +286,7 @@ bool Connect()
    //--- initial state
    UpdateServerOffset();
    for(int i = 0; i < ArraySize(g_symbols); i++)
-      SendSpec(g_symbols[i]);
+      g_spec_sent[i] = SendSpec(g_symbols[i]);
    SendAccount();
    SendSnapshot();
    return true;
@@ -290,11 +295,24 @@ bool Connect()
 //+------------------------------------------------------------------+
 //| Outgoing data                                                    |
 //+------------------------------------------------------------------+
-void SendSpec(const string symbol)
+// Returns false (nothing sent) while the terminal has not loaded the instrument yet: right after
+// MT5 starts, SymbolInfo can still return 0 for the tick value or the volumes, and the engine
+// rightly refuses such a specification (seen on 2026-12-07 with MT5 build 6368 under Wine:
+// the first session was closed). The timer retries every second.
+bool SendSpec(const string symbol)
   {
    double point = SymbolInfoDouble(symbol, SYMBOL_POINT);
    double tick_size = SymbolInfoDouble(symbol, SYMBOL_TRADE_TICK_SIZE);
    double tick_value = SymbolInfoDouble(symbol, SYMBOL_TRADE_TICK_VALUE);
+   double contract = SymbolInfoDouble(symbol, SYMBOL_TRADE_CONTRACT_SIZE);
+   double vmin = SymbolInfoDouble(symbol, SYMBOL_VOLUME_MIN);
+   double vmax = SymbolInfoDouble(symbol, SYMBOL_VOLUME_MAX);
+   double vstep = SymbolInfoDouble(symbol, SYMBOL_VOLUME_STEP);
+   if(point <= 0 || tick_size <= 0 || tick_value <= 0 || contract <= 0 || vmin <= 0 || vmax <= 0 || vstep <= 0)
+     {
+      Print("AEGIS: specification of ", symbol, " not loaded by the terminal yet (point/tick/volume = 0): retry in 1 s");
+      return false;
+     }
    //--- swaps converted to account currency per lot per night when the mode allows it
    long swap_mode = SymbolInfoInteger(symbol, SYMBOL_SWAP_MODE);
    double swap_long = SymbolInfoDouble(symbol, SYMBOL_SWAP_LONG);
@@ -323,6 +341,7 @@ void SendSpec(const string symbol)
             //--- protocol 1.1: base currency (exposure per currency) and freeze level (SL/TP changes)
             JStr("currency_base", SymbolInfoString(symbol, SYMBOL_CURRENCY_BASE)) + "," +
             JNum("freeze_level", (double)SymbolInfoInteger(symbol, SYMBOL_TRADE_FREEZE_LEVEL), 1));
+   return true;
   }
 
 void SendAccount()
@@ -778,7 +797,14 @@ void HandleFrame(const string line)
    g_seq_in = seq;
    g_last_rx_ms = GetTickCount64();
 
-   if(type == "order")
+   if(type == "ping")
+     {
+      //--- link probe: answer at once, nothing else (the engine times it on its own clock)
+      long pid = 0;
+      if(AegisJsonLong(json, "pid", pid))
+         SendBody(JStr("t", "pong") + "," + JInt("pid", pid));
+     }
+   else if(type == "order")
       HandleOrder(json);
    else if(type == "history_req")
      {
@@ -873,6 +899,13 @@ void OnTimer()
      {
       Disconnect("engine silent for more than 10 s");
       return;
+     }
+   if(Elapsed(now, g_last_spec_retry_ms) >= 1000)
+     {
+      g_last_spec_retry_ms = now;
+      for(int i = 0; i < ArraySize(g_symbols) && g_session; i++)
+         if(!g_spec_sent[i])
+            g_spec_sent[i] = SendSpec(g_symbols[i]);
      }
    SendTicks();
    if(Elapsed(now, g_last_account_ms) >= 1000)

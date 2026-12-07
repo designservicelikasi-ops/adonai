@@ -13,6 +13,7 @@ aegis-backtest.workspace = true
 aegis-strategy.workspace = true
 aegis-simterminal.workspace = true
 aegis-learning.workspace = true
+aegis-client.workspace = true
 tokio.workspace = true
 axum.workspace = true
 serde.workspace = true
@@ -33,4 +34,3 @@ ureq = { version = "2.10", default-features = false, features = ["tls", "json"] 
 windows-service = "0.7"
 
 [dev-dependencies]
-aegis-client.workspace = true

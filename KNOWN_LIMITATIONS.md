@@ -1,7 +1,40 @@
-# Limites connues (4.0)
+# Limites connues (4.1)
 
 Cette liste est volontairement complète. Rien ici n'est caché ailleurs. Les limites propres à
 AEGIS 3.0 viennent d'abord ; celles de 0.3 qui restent valables suivent.
+
+## AEGIS 4.1 — non vérifié
+
+1. **Bot Telegram jamais relié à Telegram** : aucun jeton de bot n'était disponible. Analyse
+   des commandes, autorisation, limitation de fréquence et textes des réponses sont vérifiés
+   par des tests et sur un vrai moteur relié au simulateur ; l'envoi réel par l'API Telegram
+   ne l'est pas.
+2. **Serveur MCP** : vérifié par des tests (protocole, permissions, refus, journal) et contre
+   un moteur réel ; **pas encore branché dans un client MCP** (Claude Desktop ou autre).
+3. **Connecteur 1.32** : compilé (0 erreur, 0 avertissement) et utilisé en réel sur Mac/Wine,
+   compte démo, mode MONITOR. Le renvoi de la fiche d'instrument incomplète n'a pas pu être
+   reproduit en réel après la correction. **Windows natif : jamais essayé.**
+4. **M1/M2 couleur** : 4 min de FORWARD sur EURUSD réel (démo) : 44 signaux SELL, tous refusés
+   par le contrôle des coûts avec les réglages par défaut ; **0 transaction**, aucune
+   performance connue. Aucun backtest sur données réelles n'a été fait.
+5. **Exécution DÉMO, latence d'ordre et glissement** : non mesurés (aucun ordre envoyé ; le
+   compte démo de 50 USD est trop petit pour 0,01 lot avec les protections).
+6. **Installateurs 4.1.0** : produits par la CI après l'étiquette `v4.1.0` ; macOS uniquement
+   si GitHub accorde un runner macOS à ce compte (annulé pour la 4.0.0). Fenêtre native 4.1
+   non ouverte (NEXUS vérifié par `npm run build` seulement).
+
+## AEGIS 4.1 — limites de conception
+
+- L'aller-retour mesuré est **local** (moteur ↔ terminal) : il ne comprend ni le broker ni le
+  marché. Sa résolution dépend de la période de lecture du connecteur (`InpTimerMs`, 100 ms).
+- Le **laboratoire GIST** demandé correspond aux outils existants Fast Learning, Quick Lab et
+  Shadow (champion / challengers, walk-forward) ; il n'est pas encore branché sur `m1m2_color`.
+- **Linux et macOS** : MetaTrader 5 n'existe que pour Windows ; sur Linux et macOS il tourne
+  sous Wine (application officielle MetaQuotes sur Mac), sans garantie de l'éditeur. Pour un
+  fonctionnement continu, un PC ou VPS Windows est recommandé ; le moteur et le bureau AEGIS,
+  eux, sont natifs sur les trois systèmes.
+- Paquets **non signés** (pas de certificat Windows Authenticode ni d'identité Apple
+  Developer) : avertissement SmartScreen sous Windows, clic droit → Ouvrir sous macOS.
 
 ## AEGIS 4.0 — non vérifié
 

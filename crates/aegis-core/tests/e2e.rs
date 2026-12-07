@@ -1477,3 +1477,19 @@ async fn news_intelligence_collects_real_sources() {
     assert!(!h.snapshot().news_intel.items.is_empty());
     h.shutdown().await;
 }
+
+/// Link round trip (Ping/Pong, protocol 1.4) measured over the real TCP bridge against the
+/// SIMULATOR. It proves the measuring path, not the latency of a real MT5 terminal.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn link_round_trip_is_measured_on_the_bridge() {
+    let r = rig("link-rtt", 2_000, false).await;
+    let v = wait_for(&r.h, "first link round trip", |v| v.connection.as_ref().is_some_and(|c| c.link.answered >= 1)).await;
+    let link = &v.connection.as_ref().unwrap().link;
+    assert!(link.supported);
+    assert_eq!(link.lost, 0);
+    let last = link.last_ms.expect("a measured round trip");
+    assert!((0.0..5_000.0).contains(&last), "loopback round trip out of range: {last} ms");
+    assert!(link.avg_ms.is_some() && link.p95_ms.is_some() && link.last_answer_ms.is_some());
+    r.sim.stop().await;
+    r.h.shutdown().await;
+}

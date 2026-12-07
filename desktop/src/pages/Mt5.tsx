@@ -102,6 +102,27 @@ export default function Mt5({ s }: { s: Json }) {
         </Panel>
       </div>
 
+      <Panel title="Liaison AEGIS ↔ MT5 (aller-retour local mesuré)" className="mt-4">
+        {!c ? <EmptyBox>Déconnecté : aucune mesure. Les nouvelles entrées sont bloquées tant que le terminal n'est pas reconnecté et que les données ne sont pas fraîches.</EmptyBox> : !c.link?.supported ? (
+          <EmptyBox>
+            Non mesuré : le connecteur ne répond pas aux sondes de liaison (version antérieure à 1.32{c.link?.unanswered_before_support ? `, ${c.link.unanswered_before_support} sondes sans réponse` : ""}). Installez le connecteur 1.32 pour obtenir la mesure.
+          </EmptyBox>
+        ) : (
+          <>
+            <KV rows={[
+              ["Dernier aller-retour", `${fmtNum(c.link.last_ms, 2)} ms`],
+              ["Moyenne / médiane / 95 % / max", `${fmtNum(c.link.avg_ms, 2)} / ${fmtNum(c.link.p50_ms, 2)} / ${fmtNum(c.link.p95_ms, 2)} / ${fmtNum(c.link.max_ms, 2)} ms`],
+              ["Mesures (120 dernières)", `${c.link.samples} — ${c.link.answered} réponses, ${c.link.lost} perdues`],
+              ["Dernière réponse", c.link.last_answer_ms ? ago(c.link.last_answer_ms, s.now_ms) : "—"],
+            ]} />
+            <p className="mt-3 text-xs text-fog-400">
+              Sonde envoyée toutes les 5 s par le moteur, renvoyée par le connecteur dès sa lecture : elle inclut la période de lecture du connecteur (InpTimerMs), le réseau local et les vérifications HMAC.
+              Elle ne mesure ni le broker ni le marché : le délai d'exécution d'un ordre est dans « Qualité d'exécution » ci-dessous.
+            </p>
+          </>
+        )}
+      </Panel>
+
       <PresetExport listening={String(b.listening ?? "")} />
 
       <Panel title="Qualité d'exécution (médiane / 95 % / max)" className="mt-4">

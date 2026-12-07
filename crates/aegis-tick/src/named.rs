@@ -985,7 +985,8 @@ impl TickStrategy for V6Adaptive {
     }
 }
 
-/// The six named strategies with their default parameters.
+/// The named strategies with their default parameters: V1–V6, then the user's base
+/// strategy BASE M1/M2 COULEUR ([`crate::color`]).
 pub fn named_strategies() -> Vec<Box<dyn TickStrategy>> {
     vec![
         Box::<V1Base>::default(),
@@ -994,6 +995,7 @@ pub fn named_strategies() -> Vec<Box<dyn TickStrategy>> {
         Box::<V4Range>::default(),
         Box::<V5Trend>::default(),
         Box::<V6Adaptive>::default(),
+        Box::<crate::color::M1M2Color>::default(),
     ]
 }
 
@@ -1049,7 +1051,7 @@ mod tests {
     fn six_named_strategies_round_trip_and_refuse_bad_params() {
         let all = named_strategies();
         let ids: Vec<&str> = all.iter().map(|s| s.id()).collect();
-        assert_eq!(ids, vec![V1, V2, V3, V4, V5, V6]);
+        assert_eq!(ids, vec![V1, V2, V3, V4, V5, V6, crate::color::COLOR]);
         for s in &all {
             let mut b = crate::strategies::build_tick_strategy(s.id(), &s.params()).unwrap();
             assert_eq!(b.params(), s.params());

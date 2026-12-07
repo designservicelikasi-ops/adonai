@@ -172,7 +172,19 @@ pub fn run(
     let commission_points = cfg.commission_per_lot / cfg.point_value.max(1e-12);
     let pv = cfg.point_value * cfg.volume;
 
+    // M1 candle in progress (Bid), rebuilt from the replayed ticks exactly as the live engine does.
+    let mut forming: Option<crate::indic::CtxBar> = None;
     for t in ticks {
+        let minute = t.ts_ms.div_euclid(60_000) * 60_000;
+        forming = match forming {
+            Some(mut c) if c.open_ts == minute => {
+                c.high = c.high.max(t.bid);
+                c.low = c.low.min(t.bid);
+                c.close = t.bid;
+                Some(c)
+            }
+            _ => Some(crate::indic::CtxBar { open_ts: minute, open: t.bid, high: t.bid, low: t.bid, close: t.bid }),
+        };
         ws.push(t);
         let Some(f) = ws.features() else { continue };
         // fill a pending entry after the latency
@@ -285,7 +297,7 @@ pub fn run(
         if pending.is_some() || rep.stopped_by_risk.is_some() || t.ts_ms - last_decision_ts < fusion_cfg.min_interval_ms {
             continue;
         }
-        let ctx = MarketContext { commission_points, slippage_points: cfg.slippage_points, ..context(t.ts_ms) };
+        let ctx = MarketContext { commission_points, slippage_points: cfg.slippage_points, forming_m1: forming, ..context(t.ts_ms) };
         let d = fusion::decide("BT", &f, &ctx, strategies, fusion_cfg);
         rep.metrics.decisions += 1;
         match d.action {
