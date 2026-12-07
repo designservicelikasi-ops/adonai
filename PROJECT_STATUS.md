@@ -13,6 +13,11 @@ aller-retour médian 16,4 ms (p95 17,7) puis 61,4 ms après redémarrage du mote
 0 tick manquant, CPU 3,3 %, 24–71 Mo ; coupure MT5 et redémarrage du moteur rattrapés ; M1/M2 en
 FORWARD : 44 SELL expliqués, tous refusés par le contrôle des coûts, 0 transaction.
 
+**Publié** : pré-version https://github.com/designservicelikasi-ops/adonai/releases/tag/v4.1.0
+créée par la CI 47801209113 (397 tests réussis sous Linux et Windows) : `.exe`, 2 `.msi`, `.deb`,
+`.AppImage`, `.rpm`, moteurs Linux / Windows, connecteur 1.32 (`.mq5`, `.ex5`), `SHA256SUMS.txt`.
+**Pas de `.dmg`** : runner macOS annulé par GitHub.
+
 **Non vérifié** : Telegram réel (pas de jeton), client MCP réel, exécution DÉMO et latence
 d'ordre, Windows natif, fenêtre native 4.1. **Trading réel : non autorisé.**
 

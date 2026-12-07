@@ -39,6 +39,14 @@ aller-retour médian 16,4 ms (p95 17,7, 0 perte) puis 61,4 ms après redémarrag
 MT5 et redémarrage du moteur détectés et rattrapés ; M1/M2 en FORWARD : 44 SELL expliqués,
 refusés par le contrôle des coûts, 0 transaction. **Aucun ordre envoyé.**
 
+### CI GitHub de la 4.1.0 (observée)
+
+Exécution 47801209113 (étiquette `v4.1.0`) : tests **397 réussis, 0 échec sous Linux et sous
+Windows** ; moteurs serveur, installateurs Windows / Linux (installés et retirés), connecteur
+MQL5 compilé : réussis ; job `release` réussi, **pré-version `v4.1.0` créée par la CI** avec
+16 fichiers. Jobs macOS **annulés par GitHub** (runner refusé pour ce compte) : pas de `.dmg`
+4.1.0.
+
 ### NON VÉRIFIÉ (4.1)
 
 Telegram réel (aucun jeton) ; client MCP réel ; exécution DÉMO et latence d'ordre ; Windows
