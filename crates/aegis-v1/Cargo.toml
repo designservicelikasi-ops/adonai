@@ -1,0 +1,11 @@
+[package]
+name = "aegis-v1"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "AEGIS V1: the simple M1/M2 strategy (observation window, 10-minute re-entry, 5 positions, take-profit only), its settings and its state. Pure logic, replayable tick by tick."
+
+[dependencies]
+aegis-types.workspace = true
+serde.workspace = true
+serde_json.workspace = true

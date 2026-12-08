@@ -170,6 +170,8 @@ pub(crate) struct Engine {
     pub tick: crate::tickflow::TickFlow,
     /// AEGIS V1: history collection at each connection.
     pub collector: crate::collect::Collector,
+    /// AEGIS V1: the simple M1/M2 strategy (observation only in this version).
+    pub v1: crate::v1::V1Runner,
     pub news_intel: crate::newsintel::NewsIntel,
     /// Strategy Studio: definitions, manual launches, runners, Quick Lab.
     pub studio: crate::studio::Studio,
@@ -247,6 +249,7 @@ pub(crate) fn evidence_from_run(run: &BacktestRunRow) -> Option<EvidenceView> {
 pub async fn start(cfg: EngineConfig) -> anyhow::Result<EngineHandle> {
     cfg.validate()?;
     std::fs::create_dir_all(&cfg.engine.data_dir)?;
+    let cfg_data_dir = cfg.engine.data_dir.clone();
     let store = Store::open(&cfg.db_path()).await?;
     let (psk, key_source) = resolve_shared_key(&cfg)?;
     let now = now_ms();
@@ -418,6 +421,7 @@ pub async fn start(cfg: EngineConfig) -> anyhow::Result<EngineHandle> {
         cfg,
         tick: Default::default(),
         collector: Default::default(),
+        v1: crate::v1::V1Runner::load(&cfg_data_dir),
         news_intel: Default::default(),
         studio: Default::default(),
         assistant: Default::default(),
@@ -435,6 +439,9 @@ pub async fn start(cfg: EngineConfig) -> anyhow::Result<EngineHandle> {
     engine.load_news_intel().await;
     engine.load_studio().await;
     engine.load_profiles().await;
+    if let Some(e) = engine.v1.error.clone() {
+        engine.log("error", "v1", format!("stratégie V1 arrêtée : {e}"));
+    }
     // First automatic backup one period after the last one (not at every restart).
     engine.last_auto_backup_ms = engine.store.kv_get::<TimestampMs>("last_auto_backup_ms").await?.unwrap_or(now);
     if engine.cfg.shadow.enabled {
@@ -542,6 +549,7 @@ fn empty_view(cfg: &EngineConfig, now: TimestampMs) -> EngineView {
         data: DataStats { db_path: cfg.db_path().display().to_string(), db_ok: true, audit_entries_verified: None, audit_error: None, last_backup: None, candles: Vec::new() },
         tick: Default::default(),
         collect: Default::default(),
+        v1: Default::default(),
         news_intel: Default::default(),
         studio: Default::default(),
         assistant: Default::default(),
@@ -708,6 +716,7 @@ impl Engine {
                     }
                     self.bridge_stats.last_disconnect = reason.clone();
                     self.collector.on_disconnect();
+                    self.v1_gap(None);
                     self.audit("bridge", "terminal_disconnected", json!({ "reason": reason, "violation": violation })).await;
                     self.log(if violation { "error" } else { "warn" }, "bridge", format!("terminal déconnecté: {reason}"));
                     if self.mode == Mode::LiveAuto {
@@ -1469,6 +1478,7 @@ impl Engine {
             },
             tick: self.tick_view(),
             collect: self.collect_view(),
+            v1: self.v1_view(),
             news_intel: self.news_intel_view(now),
             studio: self.studio_view(),
             assistant: self.assistant_view(),

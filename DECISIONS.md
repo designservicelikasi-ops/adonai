@@ -315,3 +315,27 @@ installateur absent (par exemple macOS si GitHub annule le runner) n'est pas rem
 fichier fabriqué ailleurs. La version est une **pré-version** tant qu'aucune exécution DÉMO
 complète n'a été validée.
 
+## D52 — AEGIS V1 : un circuit séparé, évalué une fois par minute, prudent sur les données
+
+La V1 (`crates/aegis-v1`) ne passe ni par la fusion, ni par le Strategy Studio, ni par
+`m1m2_color` (qui évalue à chaque tick) : c'est un circuit séparé, en logique pure, rejouable
+tick par tick (le même code servira au backtest de la phase 4).
+
+- **Bougies construites à partir des ticks** (Bid, comme MT5) ; fenêtre comptée depuis l'heure
+  de la tranche M1 (heure de la bougie MT5) ; couleurs lues au prix de la fin de la fenêtre ;
+  égalité = neutre. Une seule évaluation par minute, clé enregistrée sur disque.
+- **Ouverture inconnue = pas de signal** : une bougie qui ouvre pendant un trou (coupure,
+  ticks manquants, > 60 s sans tick, démarrage) n'est jamais complétée. Une bougie ouverte avant
+  la coupure garde son ouverture (correction après l'essai réel du 2026-12-08).
+- **Délai de 10 min compté en minutes M1** (minute de la dernière entrée → minute évaluée) :
+  sinon la latence d'exécution (quelques centaines de ms) repousserait chaque nouvelle entrée
+  d'une minute.
+- **« Toujours dans le même sens »** : lu comme « M1 et M2 concordent » ; la nouvelle entrée
+  prend le sens du signal. Une lecture « même sens que la position précédente » serait un
+  changement de stratégie : non fait sans demande.
+- **Données périmées** : âge réel du tick déclencheur (horloge du moteur − heure UTC du tick),
+  pour bloquer les décisions prises sur des ticks rejoués par MT5 après une reconnexion (cas
+  observé en réel : 73 s).
+- **Identifiant d'ordre** `v1-<symbole>-<minute>` : même minute = même identifiant ; avec
+  l'enregistrement en base avant envoi (phase 5), une minute ne peut pas donner deux ordres.
+

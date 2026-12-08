@@ -7,6 +7,7 @@ mod brain;
 mod bridge;
 mod command;
 pub mod collect;
+pub mod v1;
 pub mod config;
 mod decide;
 mod engine;

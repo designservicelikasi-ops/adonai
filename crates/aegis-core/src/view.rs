@@ -281,6 +281,9 @@ pub struct EngineView {
     /// AEGIS V1: tick history collected from the terminal, archive coverage, M1/M2 candles.
     #[serde(default)]
     pub collect: crate::collect::CollectView,
+    /// AEGIS V1: the simple M1/M2 strategy, its settings and its explained decisions.
+    #[serde(default)]
+    pub v1: crate::v1::V1View,
     #[serde(default)]
     pub news_intel: crate::newsintel::NewsIntelView,
     /// Strategy Studio: V1–V6, user strategies, launches, explained signals, Quick Lab.

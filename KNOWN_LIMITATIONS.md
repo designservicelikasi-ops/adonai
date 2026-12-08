@@ -1,7 +1,35 @@
-# Limites connues (4.1 + AEGIS V1 phase 2)
+# Limites connues (4.1 + AEGIS V1 phases 2 et 3)
 
 Cette liste est volontairement complète. Rien ici n'est caché ailleurs. Les limites propres à
 AEGIS 3.0 viennent d'abord ; celles de 0.3 qui restent valables suivent.
+
+## AEGIS V1 — phase 3 (stratégie M1/M2 V1) : limites
+
+1. **Aucun ordre n'est envoyé.** La V1 décide et explique (« entrerait BUY … aucun ordre
+   envoyé ») ; le mode DÉMO est refusé par la commande tant que la phase 5 n'est pas faite.
+   Le moteur de risque refuse encore tout ordre sans stop et la garde réinstalle un stop sur
+   les positions sans stop : un chemin d'ordre V1 dédié et une exemption journalisée sont à
+   écrire (phase 5).
+2. **Fenêtre lue au premier tick suivant.** La fin de la fenêtre est connue quand le tick
+   suivant arrive ; les couleurs sont lues sur le prix à la fin de la fenêtre. Sans tick avant
+   la fin de la minute : fenêtre manquée. Décision plus de `stale_ms` (5 s) après la fenêtre :
+   entrée bloquée.
+3. **Prudence après un démarrage ou une coupure** : une bougie ouverte pendant un trou de
+   données (ou avant le premier tick reçu) ne donne pas de signal ; après un démarrage, il faut
+   en général attendre la tranche M2 suivante (jusqu'à 2 min).
+4. **« Toujours dans le même sens »** est lu comme « M1 et M2 concordent entre elles » : la
+   nouvelle entrée prend le sens du signal du moment, qui peut être opposé à celui des positions
+   ouvertes (voir D52).
+5. **Positions comptées par le commentaire MT5** (`v1-…`) : une position V1 dont le commentaire
+   aurait été modifié ne serait pas comptée. Les positions ouvertes à la main ne comptent pas
+   dans les 5.
+6. **Horloge** : la fraîcheur des ticks suppose que l'horloge de la machine et celle du broker
+   (converties en UTC par le connecteur) sont proches ; écart mesuré 69–75 ms sur ce Mac. Un
+   broker en avance de plusieurs secondes masquerait d'autant un rejeu.
+7. **Les protections limitent les dégâts, elles ne garantissent rien** : sans stop individuel,
+   une position peut perdre bien plus que son TP ne rapporte ; la perte du jour n'est vérifiée
+   qu'au moment d'une nouvelle entrée.
+8. Interface V1 dédiée : pas encore (phase 6). Lecture : `GET /api/v1/view/v1`.
 
 ## AEGIS V1 — phase 2 (collecte des données) : limites
 

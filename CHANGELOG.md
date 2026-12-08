@@ -1,5 +1,17 @@
 # Historique des versions
 
+## AEGIS V1 — phase 3 (en cours, non publiée) — 2026-12-08 : stratégie M1/M2 V1 en observation
+
+- **Nouveau crate `aegis-v1`** : paramètres validés et enregistrés (`v1-settings.json`),
+  signal M1/M2 à la fin d'une fenêtre de 5 ou 10 s (une fois par minute), règle des 10 minutes,
+  5 positions comptées sur le compte, protections globales expliquées, identifiant d'ordre
+  anti-doublon, état relu après redémarrage (`v1-state.json`). Décision D52.
+- **Moteur** (`aegis-core/src/v1.rs`) : la V1 tourne sur chaque tick en direct de son symbole ;
+  coupures et ticks manquants signalés comme trous ; vue `GET /api/v1/view/v1` ; commande
+  `v1_set_settings`. **Aucun ordre envoyé** (mode BACKTEST ; DÉMO refusé jusqu'à la phase 5).
+- Corrections trouvées pendant l'essai réel : prudence excessive après une coupure ; ticks
+  rejoués par MT5 à la reconnexion pris pour des données fraîches.
+
 ## AEGIS V1 — phase 2 (en cours, non publiée) — 2026-12-07 : collecte des données dès la connexion
 
 Audit de départ : `docs/AUDIT_V1.md`.

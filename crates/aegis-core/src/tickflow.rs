@@ -574,6 +574,9 @@ impl Engine {
             SeqOutcome::Accepted(t) => (t, true),
             SeqOutcome::Late(t) => (t, false),
             SeqOutcome::Duplicate | SeqOutcome::Rejected(_) => {
+                if !recovery.is_empty() {
+                    self.v1_gap(Some(symbol));
+                }
                 for r in recovery {
                     if !self.collect_recovery(symbol, r.from_ms, r.to_ms) {
                         let _ = self.send_raw_pub(aegis_protocol::Body::TickReq { symbol: symbol.to_string(), from: r.from_ms, to: r.to_ms, rid: 0 });
@@ -587,6 +590,9 @@ impl Engine {
             if lab.tx.try_send(LabMsg::Tick(symbol.to_string(), point, tick)).is_err() {
                 self.tick.lab_dropped += 1;
             }
+        }
+        if !recovery.is_empty() {
+            self.v1_gap(Some(symbol));
         }
         for r in recovery {
             // AEGIS V1 (connector 1.33): the hole is filled by the history collector (complete
@@ -603,6 +609,7 @@ impl Engine {
             return;
         }
         self.tick.totals.accepted += 1;
+        self.v1_on_tick(symbol, &tick, now);
         let basic = tick.to_tick();
         self.track_excursions(symbol, &basic);
         let closed = self.market.on_tick(symbol, basic, now);

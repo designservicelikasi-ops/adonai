@@ -76,6 +76,7 @@ dependencies = [
  "aegis-tick",
  "aegis-ticklab",
  "aegis-types",
+ "aegis-v1",
  "anyhow",
  "chrono",
  "hex",
@@ -265,6 +266,15 @@ dependencies = [
  "rand",
  "serde",
  "thiserror 1.0.69",
+]
+
+[[package]]
+name = "aegis-v1"
+version = "4.1.0"
+dependencies = [
+ "aegis-types",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

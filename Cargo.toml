@@ -29,6 +29,7 @@ aegis-brain = { path = "crates/aegis-brain" }
 aegis-autonomy = { path = "crates/aegis-autonomy" }
 aegis-tick = { path = "crates/aegis-tick" }
 aegis-ticklab = { path = "crates/aegis-ticklab" }
+aegis-v1 = { path = "crates/aegis-v1" }
 
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "sync", "time", "signal", "fs"] }
 serde = { version = "1", features = ["derive"] }

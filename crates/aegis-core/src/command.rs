@@ -135,6 +135,8 @@ pub enum Command {
     /// AEGIS V1: collect again the last `hours` of tick history (only the periods the archive
     /// does not hold; connector 1.33+).
     CollectHistory { symbol: String, hours: i64 },
+    /// AEGIS V1: validate and save the V1 settings (`<data_dir>/v1-settings.json`).
+    V1SetSettings(aegis_v1::V1Settings),
     /// News Intelligence: query the sources now (each within its own rate limit).
     NewsRefresh,
     // ---- Strategy Studio
@@ -309,6 +311,7 @@ impl Engine {
                 if modern { self.cmd_collect_history(&symbol, hours) } else { self.cmd_collect_ticks(&symbol, hours) }
             }
             Command::CollectHistory { symbol, hours } => self.cmd_collect_history(&symbol, hours),
+            Command::V1SetSettings(s) => self.cmd_v1_settings(s).await,
             Command::NewsRefresh => self.cmd_news_refresh(),
             Command::StrategySave { id, name, base, params, note } => self.cmd_strategy_save(id, name, base, params, note, "user").await,
             Command::StrategyDuplicate { id, name } => self.cmd_strategy_duplicate(&id, name).await,

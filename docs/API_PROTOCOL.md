@@ -92,3 +92,11 @@ l'archive, bougies M1/M2). Commande : `POST /api/v1/command`
 `{"type":"collect_history","args":{"symbol":"EURUSD","hours":24}}` (1 à 168 h ; seules les
 périodes absentes de l'archive sont demandées).
 
+**AEGIS V1 (stratégie M1/M2 simple)** — lecture : `GET /api/v1/view/v1` (paramètres, bougies M1/M2
+en cours et leur couleur, fin de la fenêtre, positions V1 comptées sur le compte, dernières
+décisions expliquées, compteurs, et `execution` : ce que la version fait réellement des
+décisions). Commande : `POST /api/v1/command`
+`{"type":"v1_set_settings","args":{"symbol":"EURUSD","window_s":10,"reentry_min":10,"max_positions":5,"volume":0.01,"tp_points":100,"max_spread_points":30,"max_daily_loss":50,"max_total_volume":0.05,"stale_ms":5000,"max_tick_gap_s":60,"mode":"backtest"}}`
+(champs omis = valeur par défaut ; valeur invalide refusée avec la raison ; `demo` refusé tant
+que l'exécution V1 n'est pas faite ; `real` verrouillé).
+

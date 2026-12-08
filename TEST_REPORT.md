@@ -1,10 +1,49 @@
-# Rapport de tests — AEGIS 4.1.0 + AEGIS V1 (phase 2)
+# Rapport de tests — AEGIS 4.1.0 + AEGIS V1 (phases 2 et 3)
 
 Date : 2026-12-07 (4.1.0) ; 2026-12-06 (4.0.0) ; 3.0.x : 2026-12-02 et 2026-12-03 (sections A à F ci-dessous).
 Machine de développement : macOS 27 (Darwin 27.2), Apple Silicon (arm64), Rust 1.100, Node 22.
 Seuls les résultats **observés** figurent ici ; ce qui n'a pas pu être exécuté est marqué
 **NON VÉRIFIÉ** avec la raison. Historique : 223 tests (0.2.0), 306 (0.3.0), 348 (3.0.0),
-349 (3.0.1), 358 (3.0.2), 382 (4.0.0), **397** (4.1.0).
+349 (3.0.1), 358 (3.0.2), 382 (4.0.0), 397 (4.1.0), 414 (V1 phase 2), **437** (V1 phase 3).
+
+## AEGIS V1 — phase 3 : stratégie M1/M2 V1, en observation (2026-12-08)
+
+### Tests automatisés
+
+`./scripts/test.sh` : **437 réussis, 0 échoué** (macOS arm64 ; 414 avant la phase 3, 23 ajoutés ;
+relancé après les deux corrections trouvées pendant l'essai réel, voir plus bas). Tests ajoutés :
+
+| Où | Ce qui est vérifié (cas de la directive) |
+|---|---|
+| `aegis-v1/src/signal.rs` (11) | M1+M2 vertes → BUY (5) ; rouges → SELL (6) ; opposées → rien (7) ; neutre (prix = ouverture) → rien ; fenêtre 5 s et 10 s : aucune évaluation avant ni à l'instant exact, une seule au premier tick après, couleurs lues au prix de la fin de la fenêtre (8) ; minute impaire : M1 et M2 ouvertes à des instants différents, chacune a atteint sa fenêtre ; démarrage en cours de minute, coupure, écart > 60 s entre ticks : ouverture inconnue → pas de signal, une bougie ouverte AVANT une coupure garde son ouverture ; fenêtre sans tick à temps → « manquée » ; tick répété, plus ancien, redémarrage → jamais deux évaluations de la même minute (11) ; prix invalides ignorés |
+| `aegis-v1/src/entry.rs` (5) | première entrée sur signal, rien sans ; nouvelle entrée seulement 10 min après la dernière ET avec concordance, rien avant, rien sans concordance, règle répétée, délai compté depuis la dernière entrée quand une position atteint son TP (9) ; 6ᵉ position refusée, comptée sur le compte + ordres en vol, maximum configurable (10) ; chaque protection bloque avec sa raison : arrêt d'urgence, déconnexion, trading interdit, spread trop élevé ou inconnu, perte du jour atteinte ou inconnue, données périmées (retard après la fenêtre, tick rejoué), volume total ; même minute = même identifiant d'ordre (≤ 31 caractères) |
+| `aegis-v1/src/settings.rs` (3) + `state.rs` (1) | valeurs par défaut de la directive ; valeurs invalides refusées avec la raison (fenêtre ≠ 5/10, 0 ou 6 positions, volume, TP, perte du jour nulle, RÉEL verrouillé…) ; enregistrement, relecture, ancien fichier sans les nouveaux champs, champ inconnu ou fichier corrompu signalés, jamais devinés (12) ; état relu après redémarrage, par symbole |
+| `aegis-v1/tests/scenario.rs` (1) | une heure de ticks montants : entrées aux minutes 0, 10, 20, 30, 40, puis **bloquées** par le maximum de 5 ; redémarrage à 25 min 30 s avec rejeu de 2 min de ticks : **aucun ordre en double, aucune minute évaluée deux fois** (compte fictif de test, pas MT5) |
+| `aegis-core/tests/v1.rs` (2, moteur réel + simulateur à horloge accélérée) | paramètres lus au démarrage ; chaque minute évaluée une fois à 5 s ; premières minutes « ouverture inconnue » ; BUY enregistrés « entrerait … aucun ordre envoyé », **0 position, mode MONITOR** ; commande `v1_set_settings` : fenêtre 7 s refusée, DÉMO refusé (phase 5), RÉEL refusé, changement valide enregistré et appliqué ; redémarrage : paramètres et dernière minute relus ; fichier de paramètres invalide : V1 arrêtée, raison affichée, fichier non écrasé |
+
+`cargo check` de `desktop/src-tauri` : réussi. `cargo clippy --workspace --all-targets` : aucun
+avertissement dans le code ajouté (les avertissements restants existaient avant, signalés par
+la version 1.100 de clippy dans d'autres crates).
+
+### Essai réel MT5 (Mac / Wine, compte DÉMO MetaQuotes-Demo, mode MONITOR, aucun ordre)
+
+Mardi 2026-12-08, 11:48 → 12:11 UTC, EURUSD, paramètres par défaut (fenêtre 10 s), connecteur
+1.33, moteur construit depuis les sources (`config/aegis-demo-mac.toml`). Trois démarrages du
+moteur.
+
+| Étape | Résultat observé |
+|---|---|
+| 1ᵉʳ démarrage (11:49:20) | 11:49 : **fenêtre manquée** (premier tick reçu à 11:49:22) ; MT5 donne 1.08389 pour l'ouverture de cette M1, que la V1 n'avait pas vue : elle n'a rien deviné |
+| 11:50 → 11:57 | 9 évaluations : 6 signaux (5 BUY, 1 SELL) enregistrés « entrerait … aucun ordre envoyé », 1 sens opposés (M1 rouge / M2 verte), 1 manquée ; décision 14 ms à 2,7 s après la fin de la fenêtre |
+| Coupure réelle MT5 à 11:52:30, reconnexion 11:52:45 | trou signalé à la V1 ; 11:53 : la M2 de 11:52 déclarée « ouverture inconnue » → **défaut trouvé : trop prudent** (la M2 avait ouvert avant la coupure). Corrigé : seule une bougie qui OUVRE pendant un trou a une ouverture inconnue ; test ajouté |
+| 2ᵉ démarrage (11:59:31, code corrigé) | dernière minute évaluée relue (11:58), aucune minute réévaluée ; 11:59 évaluée avec des ticks **renvoyés par MT5 à la reconnexion** alors que le moteur ne tournait pas encore → **défaut trouvé** : ces ticks passaient pour frais. Corrigé : âge réel du tick déclencheur (horloge du moteur − heure du tick, UTC des deux côtés) ; écart mesuré en direct : **69 à 75 ms** (15 mesures) |
+| 12:00 → 12:04 | 3 signaux (SELL, SELL, BUY), 2 sens opposés |
+| 3ᵉ démarrage après 80 s d'arrêt (code corrigé) | 12:08 : BUY lu sur des ticks rejoués → **bloqué** : « tick traité 73 265 ms après son heure (rejeu après reconnexion…) » ; 12:09 sens opposés ; 12:10 SELL « entrerait » sur données fraîches |
+| Recoupement des ouvertures | 24 ouvertures M1/M2 lues par la V1 = **24 identiques** aux bougies M1/M2 enregistrées par le moteur (construites tick par tick ou reçues de MT5 à la reconnexion ; ce n'est pas une source indépendante pour toutes) ; 12:10 encore en cours, absente de la base |
+| Fin | table `orders` : **0 ordre** créé ; moteur arrêté proprement |
+
+**NON VÉRIFIÉ** : envoi d'ordres (phase 5) ; comportement sur plusieurs heures ; Windows natif ;
+autres instruments ; marché très calme (fenêtres manquées plus fréquentes, non mesurées).
 
 ## AEGIS V1 — phase 2 : collecte des données dès la connexion (2026-12-07, soir)
 
