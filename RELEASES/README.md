@@ -9,7 +9,9 @@ il n'a pas été recopié pour la 4.1.0. Nouveautés : `CHANGELOG.md` § 4.1.0, 
 **AEGIS V1, Windows x64 (2026-12-08)** : `v1-windows/AEGIS-V1-windows-x64.zip`, dossier
 portable compilé sur le Mac (branche `aegis-v1`, commit 07a1c0e) : `AEGIS.exe`, `aegisd.exe`,
 `WebView2Loader.dll`, connecteur 1.34, `LISEZMOI.txt`. Moteur testé sous Wine ; interface jamais
-ouverte sur un vrai Windows. Pas d'installateur (voir `TEST_REPORT.md`).
+ouverte sur un vrai Windows. Installateurs `.exe` NSIS et `.msi` de la même branche (commit
+f23755d) construits et testés par la CI 48144950854 : `v1-windows/installateurs-ci/` (voir
+`TEST_REPORT.md`).
 
 ## 4.0.0
 

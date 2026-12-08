@@ -5,9 +5,12 @@
 Dossier portable `RELEASES/v1-windows/AEGIS-V1-windows-x64.zip` (copie dans
 `~/Downloads`) : `AEGIS.exe`, `aegisd.exe`, `WebView2Loader.dll`, connecteur MT5 1.34
 (`.mq5` + `.ex5`), `LISEZMOI.txt`. Compilé sur le Mac par `scripts/build-windows-from-mac.sh`.
-Moteur testé sous Wine ; interface jamais ouverte sur un vrai Windows (NON VÉRIFIÉ). Pour des
-installateurs `.exe`/`.msi` testés par la CI : pousser `aegis-v1` puis
-`gh workflow run build.yml --ref aegis-v1` (demande de l'utilisateur nécessaire).
+Moteur testé sous Wine ; interface jamais ouverte sur un vrai Windows (NON VÉRIFIÉ).
+**Installateurs** : `aegis-v1` poussée (à la demande de l'utilisateur), CI 48144950854 →
+`AEGIS_4.1.0_x64-setup.exe`, `.msi` en-US / fr-FR, installés et désinstallés sur un runner
+Windows ; 452 tests OK sous Windows et Linux (un échec intermittent e2e sur Linux, réussi à la
+relance). Fichiers dans `RELEASES/v1-windows/installateurs-ci/` et
+`~/Downloads/AEGIS-V1-Windows-installateurs/`. `main` inchangée, aucune publication.
 
 ## AEGIS V1 — PHASE 6 FAITE (2026-12-08) : interface V1 vérifiée dans la fenêtre native
 

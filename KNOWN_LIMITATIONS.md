@@ -3,11 +3,17 @@
 Cette liste est volontairement complète. Rien ici n'est caché ailleurs. Les limites propres à
 AEGIS 3.0 viennent d'abord ; celles de 0.3 qui restent valables suivent.
 
+## AEGIS V1 — installateurs Windows (CI) : limites
+
+1. Le nom des fichiers porte **4.1.0** alors qu'ils contiennent la V1 (branche `aegis-v1`).
+2. Non signés : avertissement SmartScreen.
+3. Test e2e `brain_takes_a_micro_profit…` : délai dépassé une fois sur Linux (CI 48144950854),
+   réussi à la relance et sur le Mac ; cause non trouvée.
+
 ## AEGIS V1 — version Windows x64 portable : limites
 
-1. **Pas d'installateur** : dossier portable (zip), sans `.exe` NSIS ni `.msi`, ni raccourci du
-   menu Démarrer. Les installateurs sont fabriqués par la CI sur un runner Windows, qui n'a pas
-   tourné sur `aegis-v1` (branche non poussée).
+1. **Pas d'installateur dans le zip** : dossier portable, sans raccourci du menu Démarrer. Les
+   installateurs `.exe` / `.msi` existent à part (CI 48144950854, voir plus haut).
 2. **Non signé** : Windows SmartScreen avertit au premier lancement.
 3. **Jamais ouvert sur un vrai Windows** : seul le moteur a tourné (sous Wine) ; l'interface
    n'a pas été lancée (Wine n'a pas WebView2).

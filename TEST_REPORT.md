@@ -6,6 +6,31 @@ Seuls les résultats **observés** figurent ici ; ce qui n'a pas pu être exécu
 **NON VÉRIFIÉ** avec la raison. Historique : 223 tests (0.2.0), 306 (0.3.0), 348 (3.0.0),
 349 (3.0.1), 358 (3.0.2), 382 (4.0.0), 397 (4.1.0), 414 (V1 phase 2), 437 (V1 phase 3), 446 (V1 phase 4), 451 (V1 phase 5), **452** (V1 phase 6).
 
+## AEGIS V1 — installateurs Windows par la CI (2026-12-08, soir)
+
+À la demande de l'utilisateur, `aegis-v1` a été poussée (commit `f23755d`, sans étiquette ni
+publication) et la CI lancée à la main : run **48144950854**.
+
+| Job | Résultat | Statut |
+|---|---|---|
+| `desktop (windows-latest)` | `.exe` NSIS + `.msi` en-US et fr-FR construits (cible MSVC) ; chacun installé en silencieux, `aegisd.exe` installé lancé, désinstallé avec fichiers retirés | **TESTÉ ET FONCTIONNEL** (runner Windows) |
+| `test (windows-latest)` | 452 réussis, 0 échec | **TESTÉ ET FONCTIONNEL** |
+| `test (ubuntu-22.04)` | 1er passage : `brain_takes_a_micro_profit_inside_the_net_range_and_learns_from_it` (e2e) en délai dépassé (un ordre exécuté, décision du cerveau non vue) ; relance du job : 452 réussis, 0 échec ; le test passe 3/3 sur le Mac | **PARTIELLEMENT TESTÉ** : échec intermittent non expliqué |
+| `server` Linux/Windows, `desktop` Linux, `mql5` | réussis | **TESTÉ ET FONCTIONNEL** |
+| `test-macos`, `desktop-macos` | « cancelled » (runner macOS refusé pour ce compte, comme d'habitude) | — |
+
+Installateurs téléchargés, empreintes revérifiées (`shasum -c` OK) :
+
+```
+18991555e8e7b511c6c3378a638d26a43abd6cf92099176024322c7599842449 *AEGIS_4.1.0_x64-setup.exe
+88095f45da73cff8fe92f798372396dfe10bf3ecbd1d7179d0b292a6dffd0dcb *AEGIS_4.1.0_x64_en-US.msi
+786ebe56cb48f7d4a5b96004673609da48f0f6c44b3aee062430f5661593a772 *AEGIS_4.1.0_x64_fr-FR.msi
+```
+
+Rangés dans `RELEASES/v1-windows/installateurs-ci/` (non versionné). Leur nom porte 4.1.0
+(version non changée pour la V1). L'ouverture de l'interface par une personne sur Windows et la
+liaison MT5 sous Windows restent **NON VÉRIFIÉES**.
+
 ## AEGIS V1 — version Windows x64 portable (2026-12-08, soir)
 
 Compilation croisée sur le Mac (`scripts/build-windows-from-mac.sh` : Rust → cible
