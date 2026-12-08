@@ -1,5 +1,17 @@
 # Historique des versions
 
+## AEGIS V1 — phase 6 (en cours, non publiée) — 2026-12-08 : interface V1
+
+- **AEGIS Desktop : section « AEGIS V1 »**, première et ouverte au démarrage (les sections
+  4.1 restent sous « Avancé ») : Tableau de bord, Stratégie (bougies M1/M2 en cours, fin de
+  fenêtre, prochaine entrée, décisions expliquées), Positions, Historique (ordres et clôtures
+  V1 enregistrés, dernier rapport de backtest), Paramètres (formulaire validé par le moteur),
+  Centre de contrôle (Connecter MT5, Démarrer la collecte, Lancer le backtest, Démarrer le
+  mode démo, Arrêter la stratégie, Arrêt d'urgence). Décision D55.
+- **Moteur** : commandes `v1_demo_start` et `v1_stop` (atomiques, tracées dans l'audit).
+- Mode RÉEL affiché verrouillé ; « Connecter MT5 » prépare le fichier `.set` de l'EA et montre
+  l'état réel de la liaison (aucune connexion simulée, aucun mot de passe).
+
 ## AEGIS V1 — phase 5 (en cours, non publiée) — 2026-12-08 : exécution DÉMO
 
 - **Ordres V1 sur compte DÉMO** : mode V1 `demo` accepté sur un compte démo (ou le

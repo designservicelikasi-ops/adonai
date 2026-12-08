@@ -1,10 +1,66 @@
-# Rapport de tests — AEGIS 4.1.0 + AEGIS V1 (phases 2 à 5)
+# Rapport de tests — AEGIS 4.1.0 + AEGIS V1 (phases 2 à 6)
 
 Date : 2026-12-07 (4.1.0) ; 2026-12-06 (4.0.0) ; 3.0.x : 2026-12-02 et 2026-12-03 (sections A à F ci-dessous).
 Machine de développement : macOS 27 (Darwin 27.2), Apple Silicon (arm64), Rust 1.100, Node 22.
 Seuls les résultats **observés** figurent ici ; ce qui n'a pas pu être exécuté est marqué
 **NON VÉRIFIÉ** avec la raison. Historique : 223 tests (0.2.0), 306 (0.3.0), 348 (3.0.0),
-349 (3.0.1), 358 (3.0.2), 382 (4.0.0), 397 (4.1.0), 414 (V1 phase 2), 437 (V1 phase 3), 446 (V1 phase 4), **451** (V1 phase 5).
+349 (3.0.1), 358 (3.0.2), 382 (4.0.0), 397 (4.1.0), 414 (V1 phase 2), 437 (V1 phase 3), 446 (V1 phase 4), 451 (V1 phase 5), **452** (V1 phase 6).
+
+## AEGIS V1 — phase 6 : interface V1 (2026-12-08)
+
+### Tests automatisés et construction
+
+- `./scripts/test.sh` : **452 réussis, 0 échoué** (451 avant, 1 ajouté). Nouveau test e2e
+  `v1_control_centre_start_demo_and_stop_keep_positions` (moteur réel + protocole TCP +
+  simulateur) : format `{"type":"v1_demo_start"}` / `{"type":"v1_stop"}` ; démarrage refusé sans
+  compte (moteur reste en MONITOR) et avec l'arrêt d'urgence engagé (rien ne change) ; après
+  réinitialisation : DEMO AUTO + mode V1 DÉMO enregistré sur disque + audit ; une position
+  ouverte ; arrêt : MONITOR + BACKTEST enregistré, réponse « 1 position(s) V1 ouverte(s)
+  conservée(s) » ; ensuite seulement des « entrerait », aucun envoi, position gardée avec son
+  TP, aucune commande ; second arrêt : « V1 déjà arrêtée ».
+- `cargo clippy -p aegis-core --tests` : aucun nouvel avertissement (celui sur la taille de
+  `Command` existait avant).
+- Bureau : `npm run build` (tsc + vite) **réussi** ; application Tauri construite (debug,
+  paquet `.app`) **réussie**. Les fichiers `._*` du disque exFAT cassent la construction
+  Tauri dans `desktop/src-tauri/target` : construire avec `CARGO_TARGET_DIR` sur le disque
+  interne.
+
+### Interface contre le vrai moteur et le compte démo (2026-12-08, 15:21–15:42 UTC) : **PARTIELLEMENT TESTÉ**
+
+Moteur `aegisd` (config `aegis-demo-mac.toml`) relié à MT5 (connecteur 1.34, compte DÉMO
+116844509). Les pages React **réelles** ont été pilotées dans un navigateur, la passerelle
+Tauri étant remplacée par un relais HTTP local de test (hors produit, supprimé ensuite).
+**Le pilotage de la fenêtre native AEGIS n'a pas pu être fait** : la demande d'accès au
+contrôle de l'application est restée sans réponse (utilisateur absent). Ce qui est vérifié
+est donc le code de l'interface et les commandes du moteur, pas la passerelle Tauri elle-même
+(inchangée depuis 4.1).
+
+| Clic | Réponse réelle du moteur / effet observé |
+|---|---|
+| Ouverture | section « AEGIS V1 » ouverte par défaut, sections 4.1 sous « Avancé » ; liaison « Connecté », compte DÉMO 116844509, 1 position V1 sur 5 |
+| Connecter MT5 (déjà connecté) | « MT5 déjà connecté : compte DÉMO 116844509 · MetaQuotes-Demo » (écriture du `.set` non essayée : elle passe par la passerelle Tauri) |
+| Démarrer la collecte (6 h) | « EURUSD: collecte des 6 dernière(s) heure(s) lancée… » ; état « terminée », rien à demander (archive déjà complète) |
+| Lancer le backtest (7 jours) | « backtest V1 terminé (341318 ticks) : 43 h de données en 4 segment(s), 30 entrée(s), 15 take-profit… » ; rapport affiché dans Historique (données incomplètes, 3 trous signalés) |
+| Arrêt d'urgence → Engager | « arrêt d'urgence engagé » ; « Démarrer le mode démo » désactivé, champ de réinitialisation affiché |
+| Réinitialiser « RESET » puis « RESET AEGIS » | refus « phrase de confirmation incorrecte » puis « arrêt d'urgence réinitialisé — le moteur reste en MONITOR » |
+| Démarrer le mode démo → Confirmer | fenêtre de confirmation (compte, volume, TP, sans stop) ; « mode DÉMO V1 démarré sur le compte de démonstration 116844509 : moteur en DEMO AUTO… » |
+| (signal suivant) | **ordre démo réel** 15:29:11 UTC `v1-EURUSD-29945729` SELL 0,01 demandé 1,08466, exécuté 1,08467, TP 1,08366, sans SL, ticket 11784325986 ; visible dans Positions (2/5) et Historique (4 ordres V1, 2 clôtures au TP, +2,00) ; Stratégie : bougies en cours, « attente du délai de nouvelle entrée » expliqué |
+| Arrêter la stratégie | « stratégie arrêtée : moteur en MONITOR (plus aucun ordre), V1 en BACKTEST… ; 2 position(s) V1 ouverte(s) conservée(s) » ; à 15:42 « entrerait BUY », aucun envoi |
+| Paramètres : 7 positions | refus « positions simultanées : 1 à 5 » |
+| Paramètres : 4 puis 5 | « paramètres V1 enregistrés (mode BACKTEST) » ; fichier revenu à l'identique (5) |
+
+Audit du moteur : `v1_demo_start`, `v1_order_sent`, `v1_stop_guard_exempt`,
+`autonomy_revoke`, `mode_change`, `v1_stop`, `v1_settings`. Défaut trouvé pendant l'essai et
+corrigé : colonne de texte écrasée dans le Centre de contrôle (disposition refaite, revérifiée).
+Remarque : la barre du haut 4.1 déborde sous ~1180 px de large (existait avant ; fenêtre par
+défaut 1480 px).
+
+**NON VÉRIFIÉ** : clics dans la fenêtre native AEGIS (accès non accordé pendant la séance),
+écriture du fichier `.set` depuis « Connecter MT5 ».
+
+**État laissé** : 2 positions V1 ouvertes sur le compte démo (tickets 11783389687 SELL
+1,08536 TP 1,08433 et 11784325986 SELL 1,08467 TP 1,08366, sans stop), V1 en BACKTEST,
+moteur arrêté (MONITOR, autorisation DÉMO révoquée), MT5 ouvert.
 
 ## AEGIS V1 — phase 5 : exécution DÉMO (2026-12-08)
 

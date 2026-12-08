@@ -139,6 +139,13 @@ pub enum Command {
     V1SetSettings(aegis_v1::V1Settings),
     /// AEGIS V1: backtest of the V1 strategy on the archived ticks (runs in the background).
     V1Backtest(crate::v1::V1BacktestRequest),
+    /// AEGIS V1: start the DEMO mode in one step — refused while the emergency stop is engaged,
+    /// without a connected DEMO account; puts the engine in DEMO AUTO (autonomy grant bound to
+    /// that demo account) and saves the V1 settings with mode DÉMO.
+    V1DemoStart,
+    /// AEGIS V1: stop sending — V1 back to BACKTEST (observation) and the engine to MONITOR.
+    /// Open positions are kept with their take-profit (V1 never closes a position).
+    V1Stop,
     /// News Intelligence: query the sources now (each within its own rate limit).
     NewsRefresh,
     // ---- Strategy Studio
@@ -315,6 +322,8 @@ impl Engine {
             }
             Command::CollectHistory { symbol, hours } => self.cmd_collect_history(&symbol, hours),
             Command::V1SetSettings(s) => self.cmd_v1_settings(s).await,
+            Command::V1DemoStart => self.cmd_v1_demo_start().await,
+            Command::V1Stop => self.cmd_v1_stop().await,
             Command::V1Backtest(req) => {
                 self.start_v1_backtest(req, reply);
                 return;
@@ -489,7 +498,7 @@ impl Engine {
         let _ = reply.send(out);
     }
 
-    async fn cmd_set_mode(&mut self, mode: Mode, confirmation: &str) -> Reply {
+    pub(crate) async fn cmd_set_mode(&mut self, mode: Mode, confirmation: &str) -> Reply {
         if mode == self.mode {
             return Ok(format!("déjà en mode {}", mode.label()));
         }

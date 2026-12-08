@@ -1,27 +1,33 @@
 # AEGIS — État du projet et rapport de livraison
 
-## AEGIS V1 — PHASE 5 FAITE (2026-12-08) : exécution DÉMO vérifiée en réel ; PROCHAINE : PHASE 6
+## AEGIS V1 — PHASE 6 FAITE (2026-12-08) : interface V1 ; reste une vérification dans la fenêtre native
 
 ### État
 
-- Phases 1 à 5 faites. Phase 5 : ordres V1 sans stop sur compte DÉMO (D54), connecteur 1.34,
-  451 tests réussis.
-- **Essai réel DÉMO** (compte 116844509, MetaQuotes-Demo, 1 000 USD, 1:100, hedging), 14:29–15:02
-  UTC : 3 SELL envoyés et exécutés (TP 100 points, sl 0), délai de 10 min respecté, arrêt
-  d'urgence (bloque, conserve), 2 fermetures au TP (+1,00 chacune), « arrêter la stratégie »
-  (plus d'envoi), garde du stop sans effet sur les positions V1. Détail : TEST_REPORT.md.
-- **Une position V1 reste ouverte sur le compte démo** : ticket 11783389687, SELL 0,01 à
-  1,08536, TP 1,08433, sans stop. Le broker la fermera à son TP ; AEGIS ne la ferme pas.
-- État laissé : V1 en mode BACKTEST, moteur arrêté (dernier mode MONITOR, autorisation DÉMO
-  révoquée), MT5 ouvert avec l'EA 1.34.
+- Phases 1 à 6 faites. Phase 6 : section « AEGIS V1 » d'AEGIS Desktop (première, ouverte au
+  démarrage ; 4.1 sous « Avancé ») — Tableau de bord, Stratégie, Positions, Historique,
+  Paramètres, Centre de contrôle ; commandes moteur `v1_demo_start` et `v1_stop` (D55).
+  452 tests réussis ; `npm run build` et l'application Tauri (debug) construites.
+- **Essai de l'interface contre le vrai moteur et le compte démo** (15:21–15:42 UTC) : chaque
+  bouton du Centre de contrôle cliqué, réponses réelles du moteur, un ordre démo réel envoyé
+  par « Démarrer le mode démo » puis arrêté par « Arrêter la stratégie ». **Partiellement
+  testé** : pages pilotées dans un navigateur avec un relais local à la place de la passerelle
+  Tauri ; le contrôle de la fenêtre native n'a pas été accordé pendant la séance. Détail :
+  TEST_REPORT.md.
+- **Deux positions V1 ouvertes sur le compte démo**, sans stop : 11783389687 SELL 0,01 à
+  1,08536 TP 1,08433 ; 11784325986 SELL 0,01 à 1,08467 TP 1,08366. Le broker les fermera à leur
+  TP ; AEGIS ne les ferme pas.
+- État laissé : V1 en BACKTEST, moteur arrêté (MONITOR, autorisation DÉMO révoquée), MT5
+  ouvert avec l'EA 1.34. Application de test construite :
+  `~/Library/Caches/aegis-desktop-target/debug/bundle/macos/AEGIS.app` (l'app installée dans
+  /Applications est l'ancienne).
 
-### Phase 6 (interface et finalisation) — à faire quand l'utilisateur la demande
+### Reste à faire
 
-Sections Tableau de bord, Stratégie, Positions, Historique, Paramètres, Centre de contrôle
-(Connecter MT5, Démarrer la collecte, Lancer le backtest, Démarrer le mode démo, Arrêter la
-stratégie, Arrêt d'urgence) branchées sur la vue `v1` et les commandes existantes
-(`v1_set_settings`, `v1_backtest`, `collect_history`, `set_mode`, `kill`) ; ne montrer comme fait
-que ce qui fonctionne.
+- Cliquer les boutons dans la fenêtre native AEGIS (accès au contrôle de l'app à accorder) et
+  essayer l'écriture du `.set` par « Connecter MT5 » (moteur déconnecté de MT5).
+- Construire l'application en version publiée (`npx tauri build` avec `CARGO_TARGET_DIR` hors
+  du disque exFAT) si l'utilisateur veut remplacer l'app installée.
 
 ### Rappels pratiques
 

@@ -386,3 +386,22 @@ ces protections pour tout le monde, la V1 a son chemin propre, étroit et tracé
 - Les objectifs journaliers d'AEGIS 4.1 (`objectives`) ne s'appliquent pas à la V1 : elle a ses
   propres protections (perte du jour, positions, volume, spread, données, connexion, arrêt
   d'urgence), qui limitent les dégâts sans rien garantir.
+
+## D55 — Interface V1 : une section dédiée, ouverte au démarrage, sans rien promettre
+
+La phase 6 ajoute à AEGIS Desktop la section **« AEGIS V1 »**, première de la navigation et
+ouverte au démarrage ; les sections d'AEGIS 4.1 restent toutes disponibles sous « Avancé ».
+Onglets : Tableau de bord, Stratégie, Positions, Historique, Paramètres, Centre de contrôle.
+
+- Chaque bouton du Centre de contrôle envoie **une** vraie commande du moteur et affiche sa
+  réponse ou son refus. Deux commandes atomiques ont été ajoutées pour éviter des suites
+  d'appels fragiles côté interface : `v1_demo_start` (vérifications, DEMO AUTO, mode V1 DÉMO,
+  retour arrière en cas d'échec) et `v1_stop` (MONITOR d'abord, puis BACKTEST ; positions
+  conservées).
+- « Connecter MT5 » ne simule pas de connexion : la liaison est établie par l'EA
+  AegisConnector dans le terminal, déjà connecté au compte. Le bouton enregistre le fichier
+  `.set` du connecteur et explique où le charger ; l'état passe à « connecté » quand l'EA
+  répond. AEGIS ne demande et ne manipule aucun mot de passe de compte.
+- L'historique vient des enregistrements du moteur (ordres en base filtrés sur `v1-`, clôtures
+  du terminal sur 30 jours) : rien n'est recalculé côté interface.
+- Le mode RÉEL apparaît comme **verrouillé** ; aucun bouton ne l'active.

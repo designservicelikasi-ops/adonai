@@ -223,3 +223,73 @@ async fn v1_demo_rejection_lost_answer_and_restart_never_give_a_duplicate() {
     assert!(v1.iter().any(|o| o.status == "filled"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Phase 6 control centre: « Démarrer le mode démo » and « Arrêter la stratégie » as single
+/// commands, with their refusals.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn v1_control_centre_start_demo_and_stop_keep_positions() {
+    // Wire format used by the desktop app.
+    let c: Command = serde_json::from_value(serde_json::json!({ "type": "v1_demo_start" })).unwrap();
+    assert!(matches!(c, Command::V1DemoStart));
+    let c: Command = serde_json::from_value(serde_json::json!({ "type": "v1_stop" })).unwrap();
+    assert!(matches!(c, Command::V1Stop));
+
+    let dir = temp_dir("control");
+    // Room for a second entry, 3 market minutes later (≈ 1.8 s real): the stop comes first.
+    let s = base(2, 3, 100_000.0);
+    s.save(&dir).unwrap();
+    let cfg = config(&dir);
+    let h = start(cfg.clone()).await.unwrap();
+    let e = h.command(Command::V1DemoStart).await.unwrap_err();
+    assert!(e.contains("aucun compte connecté"), "{e}");
+    assert_eq!(h.snapshot().mode, Mode::Monitor);
+
+    let t = spawn(sim(&h, &cfg));
+    wait_for(&h, "simulator connected", |v| v.connection.is_some() && v.account.is_some() && !v.specs.is_empty()).await;
+
+    // Emergency stop engaged: refused, nothing changed.
+    h.command(Command::Kill { reason: "essai centre de contrôle".into() }).await.unwrap();
+    let e = h.command(Command::V1DemoStart).await.unwrap_err();
+    assert!(e.contains("arrêt d'urgence engagé"), "{e}");
+    let v = h.snapshot();
+    assert_eq!(v.mode, Mode::Monitor);
+    assert_eq!(v.v1.settings.mode, V1Mode::Backtest);
+    h.command(Command::ResetKill { phrase: "RESET AEGIS".into() }).await.unwrap();
+
+    let reply = h.command(Command::V1DemoStart).await.unwrap();
+    assert!(reply.contains("mode DÉMO V1 démarré sur le SIMULATEUR"), "{reply}");
+    assert!(!reply.contains("aucun ordre ne partira"), "{reply}");
+    let v = h.snapshot();
+    assert_eq!(v.mode, Mode::DemoAuto);
+    assert_eq!(v.v1.settings.mode, V1Mode::Demo);
+    assert_eq!(V1Settings::load(&dir).unwrap().unwrap().mode, V1Mode::Demo, "mode DÉMO enregistré");
+    assert!(v.audit.iter().any(|a| a.event == "v1_demo_start"));
+
+    t.control.send(SimControl::PauseTicks(false)).await.unwrap();
+    wait_for(&h, "one V1 position", |v| v.v1.positions.len() == 1).await;
+
+    let reply = h.command(Command::V1Stop).await.unwrap();
+    assert!(reply.contains("moteur en MONITOR") && reply.contains("V1 en BACKTEST"), "{reply}");
+    assert!(reply.contains("1 position(s) V1 ouverte(s) conservée(s)"), "{reply}");
+    let v = h.snapshot();
+    assert_eq!(v.mode, Mode::Monitor);
+    assert_eq!(v.v1.settings.mode, V1Mode::Backtest);
+    assert_eq!(V1Settings::load(&dir).unwrap().unwrap().mode, V1Mode::Backtest);
+    let sent = v.v1.counts.sent;
+    assert_eq!(sent, 1);
+
+    // Observation only from now on: later entries are « entrerait », nothing sent, the
+    // position stays open with its TP.
+    let before = v.v1.counts.would_enter;
+    let v = wait_for(&h, "an observed entry after the stop", |v| v.v1.counts.would_enter > before).await;
+    assert_eq!(v.v1.counts.sent, sent);
+    assert_eq!(v.positions.len(), 1);
+    assert!(v.positions[0].tp > 0.0);
+    assert!(v.commands.is_empty(), "aucune clôture : {:#?}", v.commands);
+
+    let reply = h.command(Command::V1Stop).await.unwrap();
+    assert!(reply.starts_with("V1 déjà arrêtée"), "{reply}");
+    let _ = t.stop().await;
+    h.shutdown().await;
+    let _ = std::fs::remove_dir_all(&dir);
+}

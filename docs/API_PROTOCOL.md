@@ -107,6 +107,15 @@ inconnu, non exécuté, fermé + résultat). Revenir à `"mode":"backtest"` arr�
 positions restent ouvertes). Protocole : une instruction `order` `open` sans `sl` n'est valide
 que si `cid` commence par `v1-` ; le connecteur 1.34 l'exige en plus d'un compte DÉMO.
 
+Centre de contrôle V1 (phase 6), une commande chacun, sans arguments :
+`{"type":"v1_demo_start"}` — refusé si l'arrêt d'urgence est engagé, sans compte connecté ou
+si le compte n'est pas un compte de démonstration ; sinon moteur en DEMO AUTO (autorisation
+DÉMO liée au compte) puis paramètres V1 enregistrés en mode `demo` ; si l'enregistrement
+échoue, le moteur revient à son mode précédent. La réponse dit pourquoi aucun ordre ne
+partirait encore, le cas échéant. `{"type":"v1_stop"}` — moteur en MONITOR **d'abord** (plus
+aucun ordre), puis V1 en `backtest` ; les positions ouvertes restent avec leur TP, la réponse
+donne leur nombre et les ordres encore sans réponse. Audit : `v1_demo_start`, `v1_stop`.
+
 Backtest V1 sur les ticks archivés : `POST /api/v1/command`
 `{"type":"v1_backtest","args":{"symbol":"EURUSD","from_ms":1765000000000,"to_ms":0,"commission_per_lot":0,"initial_balance":1000,"rollover_utc_hour":22}}`
 (`symbol` vide = celui des paramètres V1 ; `to_ms` 0 = maintenant ; `settings` facultatif =

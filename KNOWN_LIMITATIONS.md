@@ -1,7 +1,23 @@
-# Limites connues (4.1 + AEGIS V1 phases 2 à 5)
+# Limites connues (4.1 + AEGIS V1 phases 2 à 6)
 
 Cette liste est volontairement complète. Rien ici n'est caché ailleurs. Les limites propres à
 AEGIS 3.0 viennent d'abord ; celles de 0.3 qui restent valables suivent.
+
+## AEGIS V1 — phase 6 (interface V1) : limites
+
+1. **« Connecter MT5 » ne démarre pas MT5 et n'attache pas l'EA** : AEGIS ne pilote pas le
+   terminal. Le bouton enregistre le fichier `.set` du connecteur dans Téléchargements et montre
+   l'état réel de la liaison ; l'EA doit être attaché dans MT5 avec ce fichier.
+2. **Historique limité** aux 200 derniers ordres AEGIS en base et aux clôtures des 30 derniers
+   jours chargées par le moteur ; les compteurs du tableau de bord repartent de zéro à chaque
+   démarrage du moteur.
+3. **Backtest long** : le client du bureau attend 30 s une réponse ; au-delà, le calcul continue
+   dans le moteur et le résultat apparaît dans l'interface à la fin (message affiché).
+4. **« Arrêter la stratégie » met tout le moteur en MONITOR** (et révoque l'autorisation
+   DÉMO) : c'est voulu (arrêt franc), mais cela arrête aussi l'exécution des autres stratégies
+   4.1 si l'une d'elles était autorisée en DÉMO.
+5. Compte à rebours de la fenêtre calculé avec l'horloge de l'ordinateur ; les couleurs
+   affichées en cours de minute sont provisoires (pas une décision).
 
 ## AEGIS V1 — phase 5 (exécution DÉMO) : limites
 

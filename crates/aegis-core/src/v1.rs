@@ -555,6 +555,78 @@ impl Engine {
         Ok(reply)
     }
 
+    /// « Démarrer le mode démo » in one step (phase 6): checks, engine in DEMO AUTO (autonomy
+    /// grant bound to the demo account), V1 settings saved with mode DÉMO. On failure the
+    /// engine mode is put back as it was.
+    pub(crate) async fn cmd_v1_demo_start(&mut self) -> crate::command::Reply {
+        if let Some(e) = &self.v1.error {
+            return Err(format!("V1 arrêtée : {e} — enregistrez des paramètres valides d'abord"));
+        }
+        if self.risk.kill_state().active {
+            return Err("arrêt d'urgence engagé : réinitialisez-le d'abord (phrase « RESET AEGIS »)".into());
+        }
+        let sim = self.terminal() == Some(TerminalKind::Simulator);
+        let account = match &self.account {
+            None => return Err("aucun compte connecté : connectez d'abord le terminal MT5 du compte de démonstration (EA AegisConnector)".into()),
+            Some(a) if a.trade_mode != AccountTradeMode::Demo && !sim => {
+                return Err(format!("refusé : le compte connecté {} n'est pas un compte de démonstration ({:?})", a.login, a.trade_mode));
+            }
+            Some(a) => if sim { "le SIMULATEUR".to_string() } else { format!("le compte de démonstration {}", a.login) },
+        };
+        let s = V1Settings { mode: V1Mode::Demo, ..self.v1.settings.clone() };
+        s.validate()?;
+        let was = self.mode;
+        if was != Mode::DemoAuto {
+            self.cmd_set_mode(Mode::DemoAuto, "").await?;
+        }
+        if let Err(e) = self.cmd_v1_settings(s.clone()).await {
+            if was != Mode::DemoAuto {
+                let _ = self.cmd_set_mode(was, "").await;
+            }
+            return Err(e);
+        }
+        self.audit("user", "v1_demo_start", json!({ "engine_mode_before": was, "symbol": s.symbol, "volume": s.volume, "tp_points": s.tp_points, "max_positions": s.max_positions })).await;
+        let mut reply = format!(
+            "mode DÉMO V1 démarré sur {account} : moteur en DEMO AUTO, les entrées M1/M2 de {} sont envoyées (volume {}, TP {} points, sans stop-loss individuel, {} positions max)",
+            s.symbol, s.volume, s.tp_points, s.max_positions
+        );
+        if let Some(why) = self.v1_execution_block() {
+            reply.push_str(&format!(" — aucun ordre ne partira tant que : {why}"));
+        }
+        self.log("info", "v1", reply.clone());
+        Ok(reply)
+    }
+
+    /// « Arrêter la stratégie » (phase 6): the engine goes to MONITOR first (no order can leave
+    /// from that moment), then V1 back to BACKTEST. Open positions are kept with their
+    /// take-profit: V1 never closes a position.
+    pub(crate) async fn cmd_v1_stop(&mut self) -> crate::command::Reply {
+        let mut done: Vec<String> = Vec::new();
+        if self.mode != Mode::Monitor {
+            self.cmd_set_mode(Mode::Monitor, "").await?;
+            done.push("moteur en MONITOR (plus aucun ordre)".into());
+        }
+        if self.v1.error.is_none() && self.v1.settings.mode != V1Mode::Backtest {
+            let s = V1Settings { mode: V1Mode::Backtest, ..self.v1.settings.clone() };
+            self.cmd_v1_settings(s).await.map_err(|e| format!("moteur en MONITOR (aucun ordre ne part) mais paramètres V1 non enregistrés : {e}"))?;
+            done.push("V1 en BACKTEST (observation seulement)".into());
+        }
+        let open = self.v1_positions();
+        let (in_flight, _) = self.v1_in_flight(now_ms());
+        let mut reply = if done.is_empty() { "V1 déjà arrêtée (mode BACKTEST, moteur en MONITOR)".to_string() } else { format!("stratégie arrêtée : {}", done.join(", ")) };
+        reply.push_str(&format!(
+            " ; {} position(s) V1 ouverte(s) conservée(s) avec leur take-profit (V1 ne ferme aucune position)",
+            open.len()
+        ));
+        if in_flight > 0 {
+            reply.push_str(&format!(" ; {in_flight} ordre(s) déjà envoyé(s) sans réponse : leur résultat reste suivi"));
+        }
+        self.audit("user", "v1_stop", json!({ "done": done, "open_positions": open.len(), "in_flight": in_flight })).await;
+        self.log("info", "v1", reply.clone());
+        self.cache.dirty = true;
+        Ok(reply)
+    }
+
     pub(crate) fn v1_view(&self) -> V1View {
         let magic = self.cfg.execution.magic;
         let block = (self.v1.settings.mode == V1Mode::Demo).then(|| self.v1_execution_block()).flatten();

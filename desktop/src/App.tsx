@@ -46,6 +46,7 @@ import ExitIntel from "./pages/v3/ExitIntel";
 import TickLab from "./pages/v3/TickLab";
 import TickBacktest from "./pages/v3/TickBacktest";
 import { SymbolCtx, useSymbol } from "./symbol";
+import { V1Control, V1Dashboard, V1History, V1Positions, V1SettingsPage, V1Strategy } from "./pages/v1/V1";
 
 type PageProps = { s: Json; refresh: () => void; go: (section: string, tab?: string) => void };
 interface TabDef { id: string; label: string; keywords?: string; render: (p: PageProps) => JSX.Element }
@@ -56,7 +57,17 @@ interface SectionDef { id: string; label: string; icon: string; tabs: TabDef[] }
 // Adaptive Engine —, AI Assistant, Research Center, Backtesting, Positions & Orders, MT5
 // Connection, Risk Guardian, Daily Objectives, News Intelligence, Logs, Notifications,
 // Settings). The pages of earlier versions stay as tabs: no function disappears.
+// AEGIS V1 (phase 6): the V1 section comes first and opens at startup; every other section
+// stays available under « Avancé ».
 const SECTIONS: SectionDef[] = [
+  { id: "v1", label: "AEGIS V1", icon: "①", tabs: [
+    { id: "dashboard", label: "Tableau de bord", keywords: "v1 accueil état m1 m2 compte", render: (p) => <V1Dashboard s={p.s} refresh={p.refresh} go={p.go} /> },
+    { id: "strategy", label: "Stratégie", keywords: "v1 bougies m1 m2 verte rouge fenêtre décisions signal", render: (p) => <V1Strategy s={p.s} /> },
+    { id: "positions", label: "Positions", keywords: "v1 positions ouvertes take-profit", render: (p) => <V1Positions s={p.s} /> },
+    { id: "history", label: "Historique", keywords: "v1 historique ordres clôtures backtest rapport", render: (p) => <V1History s={p.s} /> },
+    { id: "settings", label: "Paramètres", keywords: "v1 paramètres volume tp symbole fenêtre délai", render: () => <V1SettingsPage /> },
+    { id: "control", label: "Centre de contrôle", keywords: "v1 connecter mt5 collecte backtest démo arrêter arrêt d'urgence", render: (p) => <V1Control s={p.s} refresh={p.refresh} go={p.go} /> },
+  ] },
   { id: "command", label: "Dashboard", icon: "◆", tabs: [
     { id: "overview", label: "Vue d'ensemble", keywords: "dashboard accueil synthèse prix spread profit objectif", render: (p) => <Command s={p.s} go={(x) => p.go(x)} /> },
     { id: "classic", label: "Synthèse 0.3", keywords: "état synthèse", render: (p) => <CommandCenter s={p.s} /> },
@@ -319,7 +330,7 @@ const ALIASES: Record<string, [string, string]> = {
 
 function parseHash() {
   const h = new URLSearchParams(window.location.hash.slice(1));
-  const page = h.get("page") ?? "command";
+  const page = h.get("page") ?? "v1";
   const alias = ALIASES[page];
   return alias ? { section: alias[0], tab: alias[1] } : { section: page, tab: h.get("tab") ?? "" };
 }
@@ -327,7 +338,7 @@ function parseHash() {
 export default function App() {
   const toast = useToast();
   const initial = parseHash();
-  const [section, setSection] = useState(SECTIONS.some((x) => x.id === initial.section) ? initial.section : "command");
+  const [section, setSection] = useState(SECTIONS.some((x) => x.id === initial.section) ? initial.section : "v1");
   const [tabs, setTabs] = useState<Record<string, string>>(initial.tab ? { [initial.section]: initial.tab } : {});
   const [profile, setProfile] = useState<ProfileView | null | undefined>(undefined);
   const [killOpen, setKillOpen] = useState(false);
@@ -402,7 +413,7 @@ export default function App() {
       return (
         <Connection
           profile={profile}
-          onConnected={(p) => { setProfile(p); go("command"); sum.refresh(); }}
+          onConnected={(p) => { setProfile(p); go("v1"); sum.refresh(); }}
           onForget={() => setProfile(null)}
         />
       );
@@ -424,8 +435,9 @@ export default function App() {
           <div className="gold-rule mx-5 mb-2" />
           <nav className="min-h-0 flex-1 overflow-y-auto px-3 pb-3" aria-label="sections">
             {SECTIONS.map((x, i) => (
+              <div key={x.id}>
+              {i === 1 && <div className="mb-1 mt-3 px-3 text-[10px] font-semibold uppercase tracking-[.18em] text-fog-500">Avancé</div>}
               <button
-                key={x.id}
                 disabled={!enabled(x.id)}
                 onClick={() => setSection(x.id)}
                 aria-current={section === x.id ? "page" : undefined}
@@ -439,6 +451,7 @@ export default function App() {
                 <span className="flex-1">{x.label}</span>
                 {i < 10 && <span className="text-[10px] text-fog-500 num">{(i + 1) % 10}</span>}
               </button>
+              </div>
             ))}
           </nav>
           <div className="border-t border-ink-700 px-5 py-3 text-[11px] leading-relaxed text-fog-500">
