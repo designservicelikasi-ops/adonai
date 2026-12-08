@@ -25,15 +25,13 @@ Seuls les résultats **observés** figurent ici ; ce qui n'a pas pu être exécu
   Tauri dans `desktop/src-tauri/target` : construire avec `CARGO_TARGET_DIR` sur le disque
   interne.
 
-### Interface contre le vrai moteur et le compte démo (2026-12-08, 15:21–15:42 UTC) : **PARTIELLEMENT TESTÉ**
+### Interface contre le vrai moteur et le compte démo, via navigateur (2026-12-08, 15:21–15:42 UTC)
 
 Moteur `aegisd` (config `aegis-demo-mac.toml`) relié à MT5 (connecteur 1.34, compte DÉMO
 116844509). Les pages React **réelles** ont été pilotées dans un navigateur, la passerelle
 Tauri étant remplacée par un relais HTTP local de test (hors produit, supprimé ensuite).
-**Le pilotage de la fenêtre native AEGIS n'a pas pu être fait** : la demande d'accès au
-contrôle de l'application est restée sans réponse (utilisateur absent). Ce qui est vérifié
-est donc le code de l'interface et les commandes du moteur, pas la passerelle Tauri elle-même
-(inchangée depuis 4.1).
+Premier essai, fait avant que l'accès à la fenêtre native soit accordé ; la fenêtre native a
+été essayée ensuite (section suivante).
 
 | Clic | Réponse réelle du moteur / effet observé |
 |---|---|
@@ -55,10 +53,35 @@ corrigé : colonne de texte écrasée dans le Centre de contrôle (disposition r
 Remarque : la barre du haut 4.1 déborde sous ~1180 px de large (existait avant ; fenêtre par
 défaut 1480 px).
 
-**NON VÉRIFIÉ** : clics dans la fenêtre native AEGIS (accès non accordé pendant la séance),
-écriture du fichier `.set` depuis « Connecter MT5 ».
+### Clics dans la fenêtre native AEGIS (2026-12-08, 17:09–17:13 UTC) : **TESTÉ ET FONCTIONNEL**
 
-**État laissé** : 2 positions V1 ouvertes sur le compte démo (tickets 11783389687 SELL
+Accès accordé par l'utilisateur. Application de bureau construite à partir de ce code (debug,
+`~/Library/Caches/aegis-desktop-target/debug/bundle/macos/AEGIS.app`), passerelle Tauri réelle,
+même moteur et même compte démo. La vue web n'accepte pas de clic en arrière-plan : les clics
+ont été faits en contrôle plein écran.
+
+| Clic dans la fenêtre native | Résultat affiché / audit du moteur |
+|---|---|
+| Ouverture | section AEGIS V1 par défaut, compte DÉMO 116844509, 2 positions sur 5 |
+| Centre de contrôle → Vérifier | « MT5 déjà connecté : compte DÉMO 116844509 · MetaQuotes-Demo » |
+| Démarrer la collecte (24 h) | « EURUSD: collecte des 24 dernière(s) heure(s) lancée… » ; 2 tranches, rien de neuf à archiver |
+| Lancer le backtest (7 jours) | rapport affiché (44,7 h de données, 30 entrées, 15 TP) ; audit `v1_backtest` 17:09:27 |
+| Arrêt d'urgence → Engager | « arrêt d'urgence engagé », badge ENGAGÉ, « Démarrer le mode démo » grisé « Impossible : arrêt d'urgence engagé » ; audit 17:10:30 |
+| « RESET AEGIS » → Réinitialiser | « arrêt d'urgence réinitialisé — le moteur reste en MONITOR » ; audit 17:11:03 |
+| Démarrer le mode démo → Confirmer | « mode DÉMO V1 démarré sur le compte de démonstration 116844509… » ; barre du haut DEMO AUTO / EXÉCUTION ACTIVE ; audit `autonomy_grant`, `v1_demo_start` 17:11:53 |
+| Arrêter la stratégie (12 s plus tard, aucun signal entre-temps, aucun ordre) | « stratégie arrêtée : moteur en MONITOR…, V1 en BACKTEST… ; 2 position(s) V1 ouverte(s) conservée(s) » ; audit `autonomy_revoke`, `v1_stop` 17:12:05 |
+| Onglets Stratégie, Positions, Historique, Paramètres | données réelles affichées (2 positions sans SL, 4 ordres V1, 2 clôtures TP +2,00) |
+| Paramètres : 9 positions + Entrée | « refusé (409): positions simultanées : 1 à 5 » ; champ remis à 5, rien enregistré |
+| Avancé → MT5 Connection → Exporter les réglages (.set) | même commande Tauri que « Connecter MT5 » : fichier écrit `~/Downloads/AEGIS-connector.set` (UTF-16, droits 600, `InpAllowRealAccount=false`), puis supprimé après contrôle car il contient la clé |
+
+Défaut trouvé et corrigé pendant cet essai : « Nouvelle entrée au plus tôt » affichait une
+heure déjà passée ; affiche maintenant « délai écoulé : dès le prochain signal »
+(revérifié dans la fenêtre native).
+
+Toujours **NON VÉRIFIÉ** : le bouton « Connecter MT5 » de la section V1 dans l'état
+« déconnecté » (MT5 restait connecté ; la commande qu'il appelle est vérifiée ci-dessus).
+
+**État laissé (après les deux essais)** : 2 positions V1 ouvertes sur le compte démo (tickets 11783389687 SELL
 1,08536 TP 1,08433 et 11784325986 SELL 1,08467 TP 1,08366, sans stop), V1 en BACKTEST,
 moteur arrêté (MONITOR, autorisation DÉMO révoquée), MT5 ouvert.
 

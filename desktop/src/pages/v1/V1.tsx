@@ -208,7 +208,7 @@ export function V1Strategy({ s }: { s: Json }) {
             ["Dernière minute évaluée", <span className="num">{fmtTime(v.last_evaluated_m1)}</span>],
             ["Dernière entrée", <span className="num">{v.last_entry_ts ? fmtDateTime(v.last_entry_ts) : "aucune"}</span>],
             ["Positions comptées", <span className="num">{v.positions.length} sur le compte + {v.in_flight} en cours d'envoi</span>],
-            ["Nouvelle entrée au plus tôt", <span className="num">{last?.next_entry_ts ? fmtTime(last.next_entry_ts) : v.positions.length + v.in_flight === 0 ? "dès le prochain signal" : "—"}</span>],
+            ["Nouvelle entrée au plus tôt", <span className="num">{v.positions.length + v.in_flight === 0 ? "dès le prochain signal" : last?.next_entry_ts ? (last.next_entry_ts > Date.now() ? fmtTime(last.next_entry_ts) : "délai écoulé : dès le prochain signal") : "—"}</span>],
             ["Exécution", <span className={v.execution_block ? "text-warn-400" : ""}>{v.settings.mode === "demo" ? (v.execution_block ? `bloquée : ${v.execution_block}` : "ordres envoyés au compte de démonstration") : "aucun ordre (observation)"}</span>],
           ]} />
         </Panel>

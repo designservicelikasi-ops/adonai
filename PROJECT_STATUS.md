@@ -1,6 +1,6 @@
 # AEGIS — État du projet et rapport de livraison
 
-## AEGIS V1 — PHASE 6 FAITE (2026-12-08) : interface V1 ; reste une vérification dans la fenêtre native
+## AEGIS V1 — PHASE 6 FAITE (2026-12-08) : interface V1 vérifiée dans la fenêtre native
 
 ### État
 
@@ -8,12 +8,10 @@
   démarrage ; 4.1 sous « Avancé ») — Tableau de bord, Stratégie, Positions, Historique,
   Paramètres, Centre de contrôle ; commandes moteur `v1_demo_start` et `v1_stop` (D55).
   452 tests réussis ; `npm run build` et l'application Tauri (debug) construites.
-- **Essai de l'interface contre le vrai moteur et le compte démo** (15:21–15:42 UTC) : chaque
-  bouton du Centre de contrôle cliqué, réponses réelles du moteur, un ordre démo réel envoyé
-  par « Démarrer le mode démo » puis arrêté par « Arrêter la stratégie ». **Partiellement
-  testé** : pages pilotées dans un navigateur avec un relais local à la place de la passerelle
-  Tauri ; le contrôle de la fenêtre native n'a pas été accordé pendant la séance. Détail :
-  TEST_REPORT.md.
+- **Essais de l'interface contre le vrai moteur et le compte démo** : d'abord dans un
+  navigateur (15:21–15:42 UTC, un ordre démo réel envoyé puis arrêt), puis **dans la fenêtre
+  native AEGIS** (17:09–17:13 UTC) : chaque bouton du Centre de contrôle, les 6 onglets, un refus
+  de paramètre, l'export du `.set`. Détail : TEST_REPORT.md.
 - **Deux positions V1 ouvertes sur le compte démo**, sans stop : 11783389687 SELL 0,01 à
   1,08536 TP 1,08433 ; 11784325986 SELL 0,01 à 1,08467 TP 1,08366. Le broker les fermera à leur
   TP ; AEGIS ne les ferme pas.
@@ -24,10 +22,11 @@
 
 ### Reste à faire
 
-- Cliquer les boutons dans la fenêtre native AEGIS (accès au contrôle de l'app à accorder) et
-  essayer l'écriture du `.set` par « Connecter MT5 » (moteur déconnecté de MT5).
+- « Connecter MT5 » (section V1) dans l'état déconnecté : non essayé (MT5 restait connecté) ;
+  la commande qu'il appelle est vérifiée.
 - Construire l'application en version publiée (`npx tauri build` avec `CARGO_TARGET_DIR` hors
-  du disque exFAT) si l'utilisateur veut remplacer l'app installée.
+  du disque exFAT) si l'utilisateur veut remplacer l'app installée ; fusion / push de
+  `aegis-v1` sur demande seulement.
 
 ### Rappels pratiques
 
