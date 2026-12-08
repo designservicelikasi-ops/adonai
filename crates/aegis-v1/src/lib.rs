@@ -10,6 +10,7 @@
 //! Pure logic: the same code runs on live ticks (engine) and on archived ticks (backtest).
 //! It never sends an order by itself.
 
+pub mod backtest;
 pub mod entry;
 pub mod settings;
 pub mod signal;

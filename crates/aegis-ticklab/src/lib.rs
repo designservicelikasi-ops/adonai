@@ -452,16 +452,7 @@ impl TickLab {
         let mut fresh: Vec<RichTick> = ticks.iter().filter(|t| t.ts_ms >= from && t.ts_ms <= to).copied().collect();
         fresh.sort_by_key(|t| t.ts_ms);
         fresh.dedup_by(|a, b| a.ts_ms == b.ts_ms && a.bid == b.bid && a.ask == b.ask && a.flags == b.flags);
-        let existing = self.read_range(symbol, from, to)?;
-        let before = fresh.len();
-        if !existing.is_empty() {
-            // Prices compared on the point grid: the archive stores them as integer points.
-            let p = if point > 0.0 { point } else { 1e-5 };
-            let k = |t: &RichTick| (t.ts_ms, (t.bid / p).round() as i64, (t.ask / p).round() as i64, t.flags);
-            let known: std::collections::HashSet<(i64, i64, i64, u32)> = existing.iter().map(k).collect();
-            fresh.retain(|t| !known.contains(&k(t)));
-        }
-        let skipped = (before - fresh.len()) as u64;
+        let skipped = self.drop_archived(symbol, point, from, to, &mut fresh)?;
         let mut written = Vec::new();
         for chunk in fresh.chunks(max_batch.max(1)) {
             written.push(self.write_batch(symbol, point, chunk, now)?);
@@ -471,6 +462,39 @@ impl TickLab {
         v.sort_by_key(|r| r.from);
         self.save_confirmed(symbol)?;
         Ok((written, skipped))
+    }
+
+    /// Remove from `ticks` those already archived for `symbol` in `[from, to]` (prices compared on
+    /// the point grid: the archive stores them as integer points). Returns how many were removed.
+    fn drop_archived(&self, symbol: &str, point: f64, from: TimestampMs, to: TimestampMs, ticks: &mut Vec<RichTick>) -> Result<u64, LabError> {
+        if !self.index.iter().any(|m| m.symbol == symbol && m.last_ts >= from && m.first_ts <= to) {
+            return Ok(0);
+        }
+        let existing = self.read_range(symbol, from, to)?;
+        let before = ticks.len();
+        if !existing.is_empty() {
+            let p = if point > 0.0 { point } else { 1e-5 };
+            let k = |t: &RichTick| (t.ts_ms, (t.bid / p).round() as i64, (t.ask / p).round() as i64, t.flags);
+            let known: std::collections::HashSet<(i64, i64, i64, u32)> = existing.iter().map(k).collect();
+            ticks.retain(|t| !known.contains(&k(t)));
+        }
+        Ok((before - ticks.len()) as u64)
+    }
+
+    /// Write live ticks: those already in the archive (for example received again from the
+    /// terminal after a reconnection while the history collection stored the same period) are
+    /// not written twice. Returns the batch written (none if every tick was already archived)
+    /// and the number skipped.
+    pub fn write_new(&mut self, symbol: &str, point: f64, ticks: &[RichTick], now: TimestampMs) -> Result<(Option<BatchMeta>, u64), LabError> {
+        let (Some(first), Some(last)) = (ticks.iter().map(|t| t.ts_ms).min(), ticks.iter().map(|t| t.ts_ms).max()) else {
+            return Err(LabError::Io("lot vide".into()));
+        };
+        let mut fresh = ticks.to_vec();
+        let skipped = self.drop_archived(symbol, point, first, last, &mut fresh)?;
+        if fresh.is_empty() {
+            return Ok((None, skipped));
+        }
+        Ok((Some(self.write_batch(symbol, point, &fresh, now)?), skipped))
     }
 
     /// Coverage of `symbol` over `[from, to]`: archived batches and confirmed ranges, merged
@@ -935,5 +959,27 @@ mod tests {
         assert_eq!((removed, problems.len()), (1, 0));
         assert_eq!(lab.confirmed("EURUSD").len(), 1);
         assert_eq!(TickLab::open(dir.path()).unwrap().confirmed("EURUSD").len(), 1);
+    }
+
+    #[test]
+    fn live_ticks_already_archived_are_not_written_twice() {
+        // Reconnection race seen in real conditions (2026-12-08): the history collection stored
+        // a period, then the terminal delivered the same ticks again as live.
+        let d = std::env::temp_dir().join(format!("aegis-ticklab-live-dup-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let mut lab = TickLab::open(&d).unwrap();
+        let all: Vec<RichTick> = (0..100).map(|i| RichTick::basic(1_000 + i * 100, 1.1 + i as f64 * 1e-5, 1.1001 + i as f64 * 1e-5)).collect();
+        lab.store_history("EURUSD", 0.00001, 1_000, 6_900, &all[..60], 5_000, 1).unwrap();
+        let (m, skipped) = lab.write_new("EURUSD", 0.00001, &all[40..], 2).unwrap();
+        assert_eq!(skipped, 20);
+        assert_eq!(m.unwrap().count, 40);
+        assert_eq!(lab.coverage("EURUSD", 0, 20_000, 1_000).duplicates, 0);
+        assert_eq!(lab.read_range("EURUSD", 0, 20_000).unwrap().len(), 100);
+        // Everything already there: nothing written.
+        let (m, skipped) = lab.write_new("EURUSD", 0.00001, &all[..10], 3).unwrap();
+        assert!(m.is_none());
+        assert_eq!(skipped, 10);
+        assert_eq!(lab.stats().ticks, 100);
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

@@ -187,6 +187,8 @@ pub(crate) enum LabMsg {
 
 pub(crate) enum LabEvent {
     Written(BatchMeta),
+    /// Live ticks not written because the archive already held them (symbol, count).
+    AlreadyArchived(String, u64),
     /// `(ticks received, ticks archived, ticks already archived)` or the error.
     HistoryStored { symbol: String, rid: u64, from: TimestampMs, to: TimestampMs, result: Result<(u64, u64, u64), String> },
     Coverage(aegis_ticklab::Coverage),
@@ -205,9 +207,14 @@ pub(crate) struct LabHandle {
 /// Write every tick waiting in the batcher (kept in memory again if the write fails).
 fn flush_pending(lab: &mut TickLab, batcher: &mut Batcher, tx_out: &std::sync::mpsc::Sender<LabEvent>, now: TimestampMs) {
     for (sym, point, ticks) in batcher.due(now, true) {
-        match lab.write_batch(&sym, point, &ticks, now) {
-            Ok(m) => {
-                let _ = tx_out.send(LabEvent::Written(m));
+        match lab.write_new(&sym, point, &ticks, now) {
+            Ok((m, skipped)) => {
+                if skipped > 0 {
+                    let _ = tx_out.send(LabEvent::AlreadyArchived(sym.clone(), skipped));
+                }
+                if let Some(m) = m {
+                    let _ = tx_out.send(LabEvent::Written(m));
+                }
             }
             Err(e) => {
                 let _ = tx_out.send(LabEvent::Failed(e.to_string()));
@@ -273,10 +280,15 @@ fn spawn_lab(root: std::path::PathBuf, cfg: LabConfig) -> Result<LabHandle, Stri
                 let due = batcher.due(now, flush_all);
                 let wrote = !due.is_empty();
                 for (sym, point, ticks) in due {
-                    match lab.write_batch(&sym, point, &ticks, now) {
-                        Ok(m) => {
+                    match lab.write_new(&sym, point, &ticks, now) {
+                        Ok((m, skipped)) => {
                             failures_in_row = 0;
-                            let _ = tx_out.send(LabEvent::Written(m));
+                            if skipped > 0 {
+                                let _ = tx_out.send(LabEvent::AlreadyArchived(sym.clone(), skipped));
+                            }
+                            if let Some(m) = m {
+                                let _ = tx_out.send(LabEvent::Written(m));
+                            }
                         }
                         Err(e) => {
                             failures_in_row += 1;
@@ -1122,6 +1134,9 @@ impl Engine {
                 LabEvent::Written(m) => {
                     self.tick.lab_written += 1;
                     self.tick.lab_last_batch = Some(m);
+                }
+                LabEvent::AlreadyArchived(symbol, n) => {
+                    self.log("info", "tick", format!("{symbol}: {n} tick(s) en direct déjà présents dans l'archive (renvoyés après une reconnexion) : non réécrits"));
                 }
                 LabEvent::Failed(e) => {
                     self.tick.lab_errors += 1;

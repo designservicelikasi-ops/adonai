@@ -339,3 +339,14 @@ tick par tick (le même code servira au backtest de la phase 4).
 - **Identifiant d'ordre** `v1-<symbole>-<minute>` : même minute = même identifiant ; avec
   l'enregistrement en base avant envoi (phase 5), une minute ne peut pas donner deux ordres.
 
+## D53 — Backtest V1 : le même code que le direct, segments continus, rien d'inventé
+
+Le backtest V1 (`aegis_v1::backtest`) rejoue les ticks archivés à travers `SignalEngine` et
+`decide`, exactement comme le moteur en direct, sur un compte simulé : entrée au prix du tick
+déclencheur (Ask/Bid), TP seul au prix du TP, aucun stop, swap et commission comptés. Les
+positions encore ouvertes à la fin ne sont **jamais fermées** : elles sont valorisées au dernier
+prix et montrées à part. Un trou de l'archive coupe les données en **segments continus**
+simulés séparément (compte neuf) : porter une position à travers un trou reviendrait à inventer
+ce qui s'est passé pendant le trou (défaut constaté au premier passage réel). Moins d'une heure
+de minutes lisibles = « données insuffisantes ».
+

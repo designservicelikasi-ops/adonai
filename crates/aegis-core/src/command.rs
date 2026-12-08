@@ -137,6 +137,8 @@ pub enum Command {
     CollectHistory { symbol: String, hours: i64 },
     /// AEGIS V1: validate and save the V1 settings (`<data_dir>/v1-settings.json`).
     V1SetSettings(aegis_v1::V1Settings),
+    /// AEGIS V1: backtest of the V1 strategy on the archived ticks (runs in the background).
+    V1Backtest(crate::v1::V1BacktestRequest),
     /// News Intelligence: query the sources now (each within its own rate limit).
     NewsRefresh,
     // ---- Strategy Studio
@@ -235,6 +237,7 @@ pub(crate) enum Internal {
     NewsIntelFetched { id: String, result: Result<aegis_news::intel::FetchOutcome, aegis_news::intel::FetchError> },
     NewsReactions { reactions: Vec<crate::newsintel::Reaction>, studied: Vec<String> },
     TickBacktestDone { reply: oneshot::Sender<Reply>, req: crate::tickflow::TickBacktestRequest, outcome: crate::tickflow::TickBacktestOutcome },
+    V1BacktestDone { reply: oneshot::Sender<Reply>, outcome: crate::v1::V1BacktestOutcome },
     QuickLabDone { reply: oneshot::Sender<Reply>, head: serde_json::Value, req: crate::tickflow::TickBacktestRequest, outcome: crate::tickflow::TickBacktestOutcome },
 }
 
@@ -312,6 +315,10 @@ impl Engine {
             }
             Command::CollectHistory { symbol, hours } => self.cmd_collect_history(&symbol, hours),
             Command::V1SetSettings(s) => self.cmd_v1_settings(s).await,
+            Command::V1Backtest(req) => {
+                self.start_v1_backtest(req, reply);
+                return;
+            }
             Command::NewsRefresh => self.cmd_news_refresh(),
             Command::StrategySave { id, name, base, params, note } => self.cmd_strategy_save(id, name, base, params, note, "user").await,
             Command::StrategyDuplicate { id, name } => self.cmd_strategy_duplicate(&id, name).await,
@@ -738,6 +745,12 @@ impl Engine {
                 let r = self.on_quicklab_done(head, req, outcome).await;
                 let _ = reply.send(r);
                 self.publish().await;
+            }
+            Internal::V1BacktestDone { reply, outcome } => {
+                // The view holds the report before the caller gets the answer.
+                let r = self.on_v1_backtest_done(outcome).await;
+                self.publish().await;
+                let _ = reply.send(r);
             }
             Internal::TickBacktestDone { reply, req, outcome } => {
                 let r = self.on_tick_backtest_done(req, outcome).await;

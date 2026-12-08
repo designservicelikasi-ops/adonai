@@ -1,7 +1,26 @@
-# Limites connues (4.1 + AEGIS V1 phases 2 et 3)
+# Limites connues (4.1 + AEGIS V1 phases 2 à 4)
 
 Cette liste est volontairement complète. Rien ici n'est caché ailleurs. Les limites propres à
 AEGIS 3.0 viennent d'abord ; celles de 0.3 qui restent valables suivent.
+
+## AEGIS V1 — phase 4 (backtest V1) : limites
+
+1. **Peu de données** : l'archive de l'essai Mac ne contient qu'environ 39 h continues
+   (EURUSD, MetaQuotes-Demo) ; aucune conclusion statistique n'est possible. La profondeur
+   dépend du broker (`collect.history_hours`, 168 h maximum).
+2. **Latence d'exécution non simulée** : entrée au prix du tick déclencheur (spread réel
+   payé). Le TP est rempli exactement à son prix (pas de glissement favorable ou défavorable).
+3. **Swap** : montant de la fiche MT5 (converti en devise du compte), compté à une heure UTC
+   paramétrable (22 h par défaut, supposée), triple le mercredi, rien samedi/dimanche — le
+   calendrier exact du broker n'est pas connu du moteur.
+4. **Commission** : paramètre (0 par défaut) ; les conditions réelles du compte ne sont pas
+   lues depuis MT5.
+5. **Trous de l'archive** : chaque segment continu est simulé à part sur un compte neuf ; les
+   positions ouvertes au début d'un trou ont un sort inconnu (comptées « ouvertes »).
+6. **Ticks récents** : les ticks encore en mémoire (moins de 5 min, pas encore écrits dans
+   l'archive) ne sont pas rejoués ; la commande `tick_lab` `flush` les écrit.
+7. Les **929 doublons** de l'archive Mac (essais du 7 et du 8 décembre) restent sur le disque,
+   comptés et éliminés à la lecture.
 
 ## AEGIS V1 — phase 3 (stratégie M1/M2 V1) : limites
 

@@ -1,10 +1,61 @@
-# Rapport de tests — AEGIS 4.1.0 + AEGIS V1 (phases 2 et 3)
+# Rapport de tests — AEGIS 4.1.0 + AEGIS V1 (phases 2 à 4)
 
 Date : 2026-12-07 (4.1.0) ; 2026-12-06 (4.0.0) ; 3.0.x : 2026-12-02 et 2026-12-03 (sections A à F ci-dessous).
 Machine de développement : macOS 27 (Darwin 27.2), Apple Silicon (arm64), Rust 1.100, Node 22.
 Seuls les résultats **observés** figurent ici ; ce qui n'a pas pu être exécuté est marqué
 **NON VÉRIFIÉ** avec la raison. Historique : 223 tests (0.2.0), 306 (0.3.0), 348 (3.0.0),
-349 (3.0.1), 358 (3.0.2), 382 (4.0.0), 397 (4.1.0), 414 (V1 phase 2), **437** (V1 phase 3).
+349 (3.0.1), 358 (3.0.2), 382 (4.0.0), 397 (4.1.0), 414 (V1 phase 2), 437 (V1 phase 3), **446** (V1 phase 4).
+
+## AEGIS V1 — phase 4 : backtest V1 sur ticks archivés (2026-12-08)
+
+### Tests automatisés
+
+`./scripts/test.sh` : **446 réussis, 0 échoué** (437 avant, 9 ajoutés). `cargo clippy` : aucun
+avertissement dans le code ajouté ou modifié.
+
+| Où | Ce qui est vérifié |
+|---|---|
+| `aegis-v1/src/backtest.rs` (7) | marché montant : une entrée par minute, chaque TP paie exactement 100 points (1,00 USD à 0,01 lot) ; marché contraire, TP jamais atteint : 5 positions gardées, jamais fermées, entrées espacées de ≥ 10 min, puis bloquées par le maximum, perte latente et baisse maximale mesurées ; commission par lot, swap au changement de jour (triple le mercredi, rien le week-end), spread trop large bloqué, perte du jour bloquante ; données vides ou < 60 minutes lisibles → « données insuffisantes » ; trou de 15 s dans l'archive → segment séparé, aucune entrée sur la minute du trou (sans la liste des trous elle aurait été lue) ; **rien n'est porté à travers un trou** (une position ouverte avant un trou de 3 jours n'est pas fermée par les prix d'après, sort inconnu signalé, segment suivant sur un compte neuf) ; mêmes données = même rapport ; paramètres invalides refusés |
+| `aegis-ticklab` (1) | ticks en direct déjà présents dans l'archive (renvoyés après une reconnexion pendant la collecte) : non réécrits, 0 doublon, lot non écrit s'ils sont tous déjà là |
+| `aegis-core/tests/v1.rs` (1, moteur réel + simulateur) | refus clair sans données ; ≈ 2 h de marché simulé archivées puis rejouées par `v1_backtest` : rapport dans la vue et dans `v1-backtest-last.json`, marqué « données SIMULÉES », BUY seulement sur un script montant, TP + ouvertes = entrées, ≤ 5 positions, aucune position réelle, MONITOR ; deux exécutions = mêmes comptes |
+
+### Backtest réel (archive `data-demo-mac`, EURUSD, MetaQuotes-Demo)
+
+Lancé par l'API du moteur (`v1_backtest`, toute l'archive), MT5 pas nécessaire (fiche de
+l'instrument en base : 1 USD par point et par lot à 0,01 lot = 0,01 USD/point, swap −0,70 / −1,00
+par lot). 307 719 ticks, rejoués en moins d'une seconde. **Résultats sur données passées : ils
+ne prédisent rien.**
+
+| Données | Constat |
+|---|---|
+| Archive | 2026-12-03 12:49 → 2026-12-08 12:53 UTC ; **3 trous** (6 h, 2 min, 3 jours : essais du 3 décembre) → **4 segments**, statut « incomplet » ; segment principal continu : **dimanche 06 22:00 → mardi 08 12:53 (≈ 39 h, 290 027 ticks, 2 322 minutes lisibles)** ; 929 doublons dans l'archive, éliminés à la lecture |
+
+| Réglage (TP 100 points, 0,01 lot, 5 positions, 10 min) | Entrées | TP atteints | Encore ouvertes | Réalisé | Ouvertes (dernier prix) | Pire perte latente | Baisse maximale |
+|---|---|---|---|---|---|---|---|
+| Fenêtre 10 s, sans commission — **segment principal** | 19 | 14 | 5 | **+13,99** | −5,51 | −23,76 | 16,65 (1,7 % de 1 000) |
+| Fenêtre 10 s, sans commission — 4 segments | 30 | 15 | 15 (dont 10 au début d'un trou : sort inconnu) | +14,99 | −9,46 | −23,76 | 16,65 |
+| Fenêtre 5 s — 4 segments | 21 | 6 | 15 | +6,00 | −10,65 | −28,32 | 26,10 |
+| Fenêtre 10 s, commission 7 USD/lot — 4 segments | 30 | 15 | 15 | +13,94 | −10,51 | −23,76 | 17,07 |
+
+Ce que montrent ces chiffres (fenêtre 10 s) : 2 431 évaluations, 787 signaux BUY, 773 SELL,
+857 sans signal, 10 fenêtres manquées ; mais **1 368 entrées bloquées parce que 5 positions
+étaient déjà ouvertes** : sans stop, des positions à contre-sens restent ouvertes (jusqu'à 38 h)
+et la stratégie n'entre plus. Temps moyen jusqu'au TP : 224 min (maximum 1 199 min). Une
+journée et demie de données ne permet aucune conclusion statistique.
+
+### Défauts trouvés pendant cette phase (corrigés)
+
+1. **Positions portées à travers un trou de l'archive** (premier passage réel) : des BUY ouverts
+   le jeudi 3 étaient fermés par les prix du lundi 7. Corrigé : segments continus, sort inconnu
+   signalé, test ajouté.
+2. **Doublons à la reconnexion** (phase 2) : à 12:44, la collecte a archivé 594 ticks que MT5 a
+   ensuite renvoyés en direct, archivés une seconde fois (335 → 929 doublons). Corrigé :
+   `write_new` écarte les ticks déjà archivés ; test ajouté. Vérification réelle (MT5 ouvert,
+   moteur arrêté 90 s puis 13 min) : 204 puis 2 084 ticks renvoyés par MT5, **aucun nouveau
+   doublon** (929 avant et après) — mais dans les deux cas MT5 a tout renvoyé avant la réponse
+   de la collecte : la course elle-même ne s'est pas reproduite. Correction **PARTIELLEMENT
+   TESTÉE** (prouvée par le test automatique seulement).
+3. Réponse de la commande avant la publication du rapport dans la vue : publié avant de répondre.
 
 ## AEGIS V1 — phase 3 : stratégie M1/M2 V1, en observation (2026-12-08)
 

@@ -52,6 +52,9 @@ pub struct V1View {
     pub last_evaluated_m1: Option<i64>,
     pub counts: V1Counts,
     pub decisions: Vec<V1DecisionView>,
+    /// Last V1 backtest (phase 4; the full report is in `<data_dir>/v1-backtest-last.json`).
+    pub backtest: Option<aegis_v1::backtest::BacktestReport>,
+    pub backtest_running: bool,
 }
 
 pub struct V1Runner {
@@ -61,6 +64,8 @@ pub struct V1Runner {
     pub error: Option<String>,
     pub decisions: VecDeque<V1DecisionView>,
     pub counts: V1Counts,
+    pub backtest: Option<Box<aegis_v1::backtest::BacktestReport>>,
+    pub backtest_running: bool,
 }
 
 impl Default for V1Runner {
@@ -73,6 +78,8 @@ impl Default for V1Runner {
             error: None,
             decisions: VecDeque::new(),
             counts: V1Counts::default(),
+            backtest: None,
+            backtest_running: false,
         }
     }
 }
@@ -235,6 +242,156 @@ impl Engine {
             last_evaluated_m1: self.v1.state.last_evaluated_m1,
             counts: self.v1.counts.clone(),
             decisions: self.v1.decisions.iter().rev().cloned().collect(),
+            backtest: self.v1.backtest.as_deref().cloned(),
+            backtest_running: self.v1.backtest_running,
         }
+    }
+}
+
+// ---------------------------------------------------------------- backtest (phase 4)
+
+/// Backtest of V1 on the archived ticks. Empty `symbol` = the symbol of the V1 settings;
+/// `settings` absent = the saved V1 settings; `to_ms` 0 = now.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct V1BacktestRequest {
+    pub symbol: String,
+    pub from_ms: i64,
+    pub to_ms: i64,
+    /// Round-turn commission per lot, account currency (check the account's conditions).
+    pub commission_per_lot: f64,
+    pub initial_balance: f64,
+    /// Hour (UTC) of the broker's daily rollover (swap).
+    pub rollover_utc_hour: u32,
+    pub settings: Option<V1Settings>,
+}
+
+impl Default for V1BacktestRequest {
+    fn default() -> Self {
+        V1BacktestRequest { symbol: String::new(), from_ms: 0, to_ms: 0, commission_per_lot: 0.0, initial_balance: 1_000.0, rollover_utc_hour: 22, settings: None }
+    }
+}
+
+/// Trades kept in the view (the file keeps them all).
+const VIEW_TRADES: usize = 300;
+
+pub(crate) type V1BacktestOutcome = Result<Box<aegis_v1::backtest::BacktestReport>, String>;
+
+fn run_v1_backtest(root: &Path, symbol: &str, from: i64, to: i64, join_ms: i64, s: &V1Settings, mut p: aegis_v1::backtest::BacktestParams) -> V1BacktestOutcome {
+    use aegis_tick::TickSource;
+    let lab = aegis_ticklab::TickLab::open(root).map_err(|e| format!("archive des ticks illisible : {e}"))?;
+    let mut ticks = lab.read_range(symbol, from, to).map_err(|e| format!("archive des ticks : {e}"))?;
+    let simulated = ticks.iter().filter(|t| t.source == TickSource::Simulated).count();
+    let mut notes = Vec::new();
+    if simulated < ticks.len() {
+        ticks.retain(|t| t.source != TickSource::Simulated);
+        if simulated > 0 {
+            notes.push(format!("{simulated} tick(s) du simulateur écartés (seuls les ticks du broker sont utilisés)"));
+        }
+    } else if simulated > 0 {
+        notes.push("données SIMULÉES (adaptateur de test) : ce backtest ne dit rien du marché réel".to_string());
+    }
+    let bt: Vec<aegis_v1::backtest::BtTick> = ticks.iter().map(|t| aegis_v1::backtest::BtTick { ts: t.ts_ms, bid: t.bid, ask: t.ask }).collect();
+    if let (Some(a), Some(b)) = (bt.first().map(|t| t.ts), bt.last().map(|t| t.ts)) {
+        let cov = lab.coverage(symbol, a, b, join_ms);
+        // Holes strictly inside the data read (before the first / after the last tick there is
+        // nothing to replay anyway).
+        p.gaps = cov.missing.iter().filter(|(x, y)| *x > a && *y < b).copied().collect();
+        if cov.duplicates > 0 {
+            notes.push(format!("{} tick(s) en double dans l'archive, éliminés à la lecture", cov.duplicates));
+        }
+        if !cov.unreadable.is_empty() {
+            return Err(format!("lots illisibles dans l'archive : {}", cov.unreadable.join(", ")));
+        }
+    }
+    let mut r = aegis_v1::backtest::run(symbol, s, &p, &bt)?;
+    r.data_notes.extend(notes);
+    Ok(Box::new(r))
+}
+
+impl Engine {
+    pub(crate) fn start_v1_backtest(&mut self, req: V1BacktestRequest, reply: tokio::sync::oneshot::Sender<crate::command::Reply>) {
+        let fail = |reply: tokio::sync::oneshot::Sender<crate::command::Reply>, e: String| {
+            let _ = reply.send(Err(e));
+        };
+        if self.v1.backtest_running {
+            return fail(reply, "un backtest V1 est déjà en cours".into());
+        }
+        let Some(lab) = &self.tick.lab else {
+            return fail(reply, "archive des ticks indisponible".into());
+        };
+        let root = lab.root.clone();
+        let s = req.settings.clone().unwrap_or_else(|| self.v1.settings.clone());
+        let symbol = if req.symbol.is_empty() { s.symbol.clone() } else { req.symbol.clone() };
+        let Some(spec) = self.specs.get(&symbol).cloned() else {
+            return fail(reply, format!("fiche de l'instrument {symbol} inconnue : connectez le terminal au moins une fois"));
+        };
+        let to = if req.to_ms > 0 { req.to_ms } else { now_ms() };
+        if req.from_ms <= 0 || req.from_ms >= to {
+            return fail(reply, "période invalide (début avant la fin, en ms UTC)".into());
+        }
+        let p = aegis_v1::backtest::BacktestParams {
+            point: spec.point,
+            tick_size: spec.tick_size,
+            tick_value: spec.tick_value,
+            commission_per_lot: req.commission_per_lot,
+            swap_long: spec.swap_long,
+            swap_short: spec.swap_short,
+            rollover_utc_hour: req.rollover_utc_hour,
+            initial_balance: req.initial_balance,
+            day_offset_ms: self.accounting.as_ref().map(|a| a.day.day_offset_ms).unwrap_or(0),
+            gaps: Vec::new(),
+        };
+        if let Err(e) = p.validate() {
+            return fail(reply, e);
+        }
+        let s = V1Settings { symbol: symbol.clone(), mode: V1Mode::Backtest, ..s };
+        if let Err(e) = s.validate() {
+            return fail(reply, e);
+        }
+        let join_ms = self.cfg.collect.join_s * 1_000;
+        self.v1.backtest_running = true;
+        self.log("info", "v1", format!("backtest V1 lancé : {symbol} du {} au {}", format_ts(req.from_ms), format_ts(to)));
+        let tx = self.internal_tx.clone();
+        let from = req.from_ms;
+        tokio::task::spawn_blocking(move || {
+            let outcome = run_v1_backtest(&root, &symbol, from, to, join_ms, &s, p);
+            let _ = tx.blocking_send(crate::command::Internal::V1BacktestDone { reply, outcome });
+        });
+    }
+
+    pub(crate) async fn on_v1_backtest_done(&mut self, outcome: V1BacktestOutcome) -> crate::command::Reply {
+        self.v1.backtest_running = false;
+        let mut r = match outcome {
+            Ok(r) => r,
+            Err(e) => {
+                self.log("error", "v1", format!("backtest V1 en échec : {e}"));
+                return Err(e);
+            }
+        };
+        let path = self.cfg.engine.data_dir.join("v1-backtest-last.json");
+        match serde_json::to_vec_pretty(&r) {
+            Ok(bytes) => {
+                if let Err(e) = std::fs::write(&path, bytes) {
+                    self.log("warn", "v1", format!("rapport de backtest V1 non enregistré ({}) : {e}", path.display()));
+                }
+            }
+            Err(e) => self.log("warn", "v1", format!("rapport de backtest V1 non sérialisé : {e}")),
+        }
+        self.audit(
+            "user",
+            "v1_backtest",
+            json!({ "symbol": r.symbol, "from": r.first_tick_ts, "to": r.last_tick_ts, "ticks": r.ticks, "status": r.status, "entries": r.counts.entries, "take_profits": r.take_profits, "still_open": r.still_open, "realised_net": r.realised_net, "open_net": r.open_net, "max_drawdown": r.max_drawdown }),
+        )
+        .await;
+        let msg = format!("backtest V1 terminé ({} ticks) : {}", r.ticks, r.summary);
+        self.log("info", "v1", msg.clone());
+        if r.trades.len() > VIEW_TRADES {
+            let cut = r.trades.len() - VIEW_TRADES;
+            r.trades.drain(..cut);
+        }
+        self.v1.backtest = Some(r);
+        self.cache.dirty = true;
+        Ok(msg)
     }
 }

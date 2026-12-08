@@ -1,53 +1,53 @@
 # AEGIS — État du projet et rapport de livraison
 
-## AEGIS V1 — PHASE 3 FAITE (2026-12-08) ; PROCHAINE SÉANCE : PHASE 4 (backtest V1)
+## AEGIS V1 — PHASE 4 FAITE (2026-12-08) ; PROCHAINE SÉANCE : PHASE 5 (exécution DÉMO)
 
-### Phase 3 : état
+### État après la phase 4
 
-- Crate `crates/aegis-v1` (paramètres, signal, entrée, état) + coureur moteur
-  `crates/aegis-core/src/v1.rs`, vue `GET /api/v1/view/v1`, commande `v1_set_settings`.
-  **Aucun ordre envoyé** (DÉMO refusé par la commande jusqu'à la phase 5).
-- `./scripts/test.sh` : **437 réussis, 0 échec**. Essai réel Mac/Wine, compte démo, MONITOR,
-  11:48–12:11 UTC : décisions cohérentes, 24/24 ouvertures M1/M2 identiques aux bougies du
-  moteur, 0 ordre. Deux défauts trouvés en réel et corrigés (prudence excessive après une
-  coupure ; ticks rejoués par MT5 à la reconnexion pris pour frais). Détails : TEST_REPORT.md,
-  KNOWN_LIMITATIONS.md, D52.
-- Branche locale `aegis-v1` (non poussée, non fusionnée dans `main`).
+- Phase 3 : stratégie V1 dans le moteur, en observation (`crates/aegis-v1`, `aegis-core/src/v1.rs`).
+- Phase 4 : backtest V1 (`aegis-v1/src/backtest.rs`, commande `v1_backtest`, rapport dans la vue
+  `v1` et `data-demo-mac/v1-backtest-last.json`). Backtest réel sur l'archive EURUSD : segment
+  continu de ≈ 39 h, 19 entrées, 14 TP, 5 encore ouvertes, réalisé +13,99, ouvertes −5,51,
+  pire perte latente −23,76 (0,01 lot) ; 1 368 entrées bloquées par le maximum de 5 positions.
+  Détails : TEST_REPORT.md, D53.
+- Archive : les ticks renvoyés par MT5 après une reconnexion ne sont plus réécrits (`write_new`).
+- `./scripts/test.sh` : **446 réussis, 0 échec**. Branche locale `aegis-v1`, non poussée.
 
-### Démarrage de la phase 4 (dans cet ordre)
+### Point bloquant à régler par l'utilisateur AVANT l'essai réel de la phase 5
 
-1. `cd /Volumes/HIKSEMI/adonai3/adonai/aegis && git checkout aegis-v1` ; `./scripts/test.sh`
-   → attendu **437 réussis, 0 échec**.
-2. Relire `docs/AUDIT_V1.md` (écart 7) et le § backtest de la directive.
+Le compte démo MetaQuotes-Demo n'a que **50 USD** (levier 1:100) : 5 × 0,01 lot EURUSD demandent
+≈ 54 USD de marge et le backtest a vu une perte latente de ≈ 24 USD. Il faut un compte **démo**
+d'au moins 1 000 USD (nouveau compte démo dans MT5 : c'est l'utilisateur qui le crée et s'y
+connecte ; AEGIS ne saisit jamais de mot de passe).
 
-### Périmètre de la phase 4
+### Démarrage de la phase 5
 
-- **Backtest V1 sur ticks archivés**, avec le MÊME code (`aegis_v1::SignalEngine` + `decide`),
-  tick par tick : nouveau module `crates/aegis-v1/src/backtest.rs` (logique pure) qui simule le
-  compte : entrée au prix du tick déclencheur (Ask pour BUY, Bid pour SELL), TP seul (sortie
-  quand Bid ≥ TP pour BUY, Ask ≤ TP pour SELL), **aucun stop**, 5 positions max, 10 min, volume
-  fixe, commission par lot (paramètre), spread réel des ticks ; positions encore ouvertes à la
-  fin : valorisées au dernier prix et signalées comme ouvertes (jamais fermées artificiellement).
-- Rapport : nombre de signaux / entrées / TP atteints / positions encore ouvertes, résultat net,
-  pire perte latente (drawdown flottant, essentiel sans stop), durée moyenne avant TP, minutes
-  manquées et trous ; **« données insuffisantes »** si la couverture de l'archive a des trous
-  sur la période (réutiliser la couverture de `aegis-ticklab`), sans rien compléter.
-- Moteur : commande `v1_backtest { symbol, from, to }` lancée hors de la boucle principale
-  (comme `RunTickBacktest`), résultat dans la vue `v1`.
-- Tests : scénarios à résultat connu (TP atteint, jamais atteint, 5 positions, spread, trous) ;
-  puis **backtest réel** sur l'archive `data-demo-mac/ticks/EURUSD` (estimation ≈ 281 000 ticks :
-  186 967 avant le 2026-12-08 + 94 236 collectés le 2026-12-08 + le direct ; du 2026-12-06 19:30
-  au 2026-12-08 12:11 UTC, 306 doublons éliminés à la lecture — à recompter au départ) — résultats
-  rapportés tels quels, sans les présenter comme une promesse.
+1. `git checkout aegis-v1` ; `./scripts/test.sh` → **446 réussis**.
+2. Relire `docs/AUDIT_V1.md` (écart 3) et la directive (§ exécution démo, arrêt d'urgence).
+
+### Périmètre de la phase 5
+
+- `aegis-execution` : `submit_v1_entry` — ordre au marché, volume fixe, **TP seul, sl = 0**,
+  commentaire = `cid` `v1-<symbole>-<minute>`, enregistré en base **avant** l'envoi (comme
+  `submit_entry`), sans autorisation du moteur de risque (la V1 a ses propres protections).
+- Garde « stop manquant » (`aegis-core/src/guardian.rs` `guard_positions`,
+  `aegis-risk/src/protection.rs`) : **exemption explicite et journalisée** pour les seules
+  positions `v1-` ; tout le reste inchangé.
+- Coureur V1 : en mode DÉMO (refusé si le compte n'est pas `demo`), `Enter` → envoi ; ordres en
+  vol comptés (`Facts.in_flight`) ; `last_entry_ts` enregistré à l'envoi ; reprise après
+  redémarrage (ordres au sort inconnu réconciliés par les instantanés).
+- Arrêt d'urgence et « Arrêter la stratégie » : ce qu'ils font des positions V1 ouvertes
+  (lire `engage_kill` / `apply_kill_plan` avant de décider ; ne rien supprimer).
+- Tests e2e simulateur (ordre accepté, rejeté, TP atteint, 5 positions, reconnexion sans doublon,
+  arrêt d'urgence) puis **essai réel DÉMO** (jamais réel).
 
 ### Rappels pratiques
 
-- Essai réel : `./target/debug/aegisd --config config/aegis-demo-mac.toml run` (MONITOR, port
-  7880, API 7881, jeton `data-demo-mac/api.token`) puis `open -a "MetaTrader 5"` (compte démo
-  enregistré, EA 1.33 sur EURUSD). **Arrêt : `pkill -INT -x aegisd`** (pas `-f`). Pas
-  d'option `--version` (elle démarre un moteur). MT5 sous Wine ne se ferme pas toujours par
-  AppleScript : le laisser ouvert plutôt que de le tuer.
-- `data-demo-mac/v1-state.json` contient la dernière minute évaluée de l'essai du 2026-12-08.
+- Moteur d'essai : `./target/debug/aegisd --config config/aegis-demo-mac.toml run` ; arrêt
+  `pkill -INT -x aegisd` (pas `-f`) ; pas d'option `--version`. MT5 sous Wine ne se ferme pas par
+  AppleScript : le laisser ouvert.
+- La reproduction réelle de la course « collecte / renvoi MT5 » demande un arrêt du moteur
+  assez long (plus de 2 000 ticks à renvoyer, ≈ 10 min).
 - Jamais de compte réel. Rapport final en français avec TESTÉ ET FONCTIONNEL / PARTIELLEMENT
   TESTÉ / NON VÉRIFIÉ / BLOQUÉ PAR UNE DÉPENDANCE EXTERNE.
 

@@ -149,3 +149,49 @@ async fn a_broken_settings_file_stops_v1_without_being_overwritten() {
     h.shutdown().await;
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn v1_backtest_replays_the_archived_ticks_with_the_live_code() {
+    let dir = temp_dir("backtest");
+    V1Settings { symbol: SIM_SYMBOL.into(), ..Default::default() }.save(&dir).unwrap();
+    let cfg = config(&dir);
+    let h = start(cfg.clone()).await.unwrap();
+    // No tick archived yet: a clear refusal or « données insuffisantes », never invented data.
+    let e = h.command(Command::V1Backtest(Default::default())).await.unwrap_err();
+    assert!(e.contains("fiche de l'instrument") || e.contains("période"), "{e}");
+
+    let mut s = sim(&h, &cfg);
+    s.sim_ms_per_tick = 5_000; // 12 ticks per market minute
+    s.tick_interval_ms = 10;
+    let t = spawn(s);
+    // ≈ 2 h of market time.
+    wait_for(&h, "1 500 live ticks", |v| v.tick.totals.accepted >= 1_500).await;
+    let _ = t.stop().await;
+    h.command(Command::TickLab { action: "flush".into() }).await.unwrap();
+    wait_for(&h, "ticks archived", |v| v.tick.lab.stats.ticks >= 1_500).await;
+
+    let req = aegis_core::v1::V1BacktestRequest { from_ms: 1, to_ms: i64::MAX / 4, ..Default::default() };
+    let msg = h.command(Command::V1Backtest(req.clone())).await.unwrap();
+    assert!(msg.contains("backtest V1 terminé"), "{msg}");
+    let v = h.snapshot();
+    let r = v.v1.backtest.clone().expect("rapport dans la vue");
+    assert!(!v.v1.backtest_running);
+    assert!(r.ticks >= 1_500, "{}", r.ticks);
+    assert!(r.data_notes.iter().any(|n| n.contains("SIMULÉES")), "{:?}", r.data_notes);
+    // Rising script: BUY signals only, entries closed by their take-profit or still open.
+    assert!(r.counts.entries > 0, "{:?}", r.counts);
+    assert_eq!(r.counts.sell_signals, 0);
+    assert_eq!(r.take_profits + r.still_open, r.counts.entries);
+    assert!(r.max_open_positions <= 5);
+    assert_eq!(r.settings.symbol, SIM_SYMBOL);
+    // The full report is saved, the engine sent nothing.
+    let saved: aegis_v1::backtest::BacktestReport = serde_json::from_slice(&std::fs::read(dir.join("v1-backtest-last.json")).unwrap()).unwrap();
+    assert_eq!(saved.counts, r.counts);
+    assert!(v.positions.is_empty());
+    assert_eq!(v.mode, Mode::Monitor);
+    // Same archive, same settings: same result.
+    h.command(Command::V1Backtest(req)).await.unwrap();
+    assert_eq!(h.snapshot().v1.backtest.as_ref().unwrap().counts, r.counts);
+    h.shutdown().await;
+    let _ = std::fs::remove_dir_all(&dir);
+}

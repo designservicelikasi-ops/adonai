@@ -100,3 +100,14 @@ décisions). Commande : `POST /api/v1/command`
 (champs omis = valeur par défaut ; valeur invalide refusée avec la raison ; `demo` refusé tant
 que l'exécution V1 n'est pas faite ; `real` verrouillé).
 
+Backtest V1 sur les ticks archivés : `POST /api/v1/command`
+`{"type":"v1_backtest","args":{"symbol":"EURUSD","from_ms":1765000000000,"to_ms":0,"commission_per_lot":0,"initial_balance":1000,"rollover_utc_hour":22}}`
+(`symbol` vide = celui des paramètres V1 ; `to_ms` 0 = maintenant ; `settings` facultatif =
+autres paramètres V1 pour ce backtest seulement). Calcul en tâche de fond ; la réponse arrive à
+la fin. Rapport : `GET /api/v1/view/v1` → `backtest` (300 dernières transactions) et fichier
+complet `<data_dir>/v1-backtest-last.json` : statut des données (`complete`, `incomplete`,
+`insufficient`) et notes, segments continus, comptes (évaluations, signaux, entrées, attentes,
+blocages par raison), TP atteints, positions encore ouvertes, réalisé, ouvertes au dernier prix,
+commissions, swaps, pire perte latente, baisse maximale, temps jusqu'au TP, résultat par jour,
+transactions.
+

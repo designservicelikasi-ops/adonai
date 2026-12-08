@@ -1,5 +1,15 @@
 # Historique des versions
 
+## AEGIS V1 — phase 4 (en cours, non publiée) — 2026-12-08 : backtest V1 sur ticks archivés
+
+- **Backtest V1** (`aegis-v1/src/backtest.rs`) : même code que le direct, TP seul, 5 positions,
+  10 min, spread réel, commission et swap, positions ouvertes jamais fermées artificiellement,
+  segments continus aux trous de l'archive, « données insuffisantes » si besoin. Décision D53.
+- **Moteur** : commande `v1_backtest` (en tâche de fond), rapport dans la vue `v1` et dans
+  `<data_dir>/v1-backtest-last.json`, journal d'audit.
+- **Archive** : les ticks en direct déjà archivés (renvoyés par MT5 après une reconnexion
+  pendant la collecte) ne sont plus réécrits (`TickLab::write_new`).
+
 ## AEGIS V1 — phase 3 (en cours, non publiée) — 2026-12-08 : stratégie M1/M2 V1 en observation
 
 - **Nouveau crate `aegis-v1`** : paramètres validés et enregistrés (`v1-settings.json`),
