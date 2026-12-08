@@ -23,21 +23,45 @@ avertissement dans le code ajouté ou modifié. Les 3 tests e2e DÉMO ont réuss
 ### Connecteur MQL5 1.34
 
 Compilé le 2026-12-08 par MetaEditor (MT5 build 6380) sous Wine sur le Mac : **0 erreur,
-0 avertissement**, copié dans `MQL5/Experts/AEGIS/`. Pas encore chargé dans le terminal
-(voir ci-dessous) : son comportement réel (refus d'une entrée sans stop hors compte démo,
-acceptation `v1-` en démo) est **NON VÉRIFIÉ** dans MT5.
+0 avertissement**. Chargé dans le terminal (« AEGIS connector 1.34 started … account type:
+demo ») : entrées V1 sans stop **acceptées sur le compte démo** (essai ci-dessous). Le refus
+hors compte démo n'a pas été essayé en réel (aucun compte réel utilisé, volontairement).
 
 ### Compte démo de l'essai
 
-Nouveau compte créé par l'utilisateur (journal MT5, 15:12 heure du terminal) : MetaQuotes-Demo,
-**démo, mode hedging, trading autorisé**. L'ouverture du compte a changé le profil MT5 : l'EA a été
-retiré du graphique et le trading algorithmique coupé (« automated trading is disabled because
-profile has been changed »). Le moteur n'a donc pas encore lu ce compte (solde, levier).
+Nouveau compte créé par l'utilisateur : lu par le moteur le 2026-12-08 à 14:28 UTC —
+**116844509, MetaQuotes-Demo, `trade_mode` demo, 1 000,00 USD, levier 1:100, hedging, trading
+autorisé**, connecteur **1.34** (MT5 build 6380). L'ouverture du compte avait changé le profil MT5
+(EA retiré, trading algorithmique coupé) ; l'utilisateur a remis l'EA avec `AEGIS-demo-mac.set`.
+Un premier rattachement sans ce fichier a été refusé par le connecteur (clé vide, « incorrect
+parameters ») : comportement voulu.
 
-### Essai réel DÉMO : **BLOQUÉ PAR UNE DÉPENDANCE EXTERNE**
+### Essai réel DÉMO (Mac / Wine, 2026-12-08, 14:29–15:02 UTC) : **TESTÉ ET FONCTIONNEL**
 
-L'EA doit être remis sur le graphique par l'utilisateur (MT5 sous Wine n'est pas pilotable par
-le contrôle d'écran du Mac). Aucun ordre réel n'a été envoyé dans cette phase.
+Paramètres par défaut (EURUSD, fenêtre 10 s, 10 min, 5 positions, 0,01 lot, TP 100 points,
+glissement 20 points). Moteur en DEMO AUTO ; les stratégies 4.1 étaient toutes au stade
+« recherche » et le seul lancement Studio était un test « forward » simulé (refusé en DEMO
+AUTO) : seule la V1 pouvait envoyer.
+
+| Heure (UTC) | Constaté |
+|---|---|
+| 14:28–14:29 | minute manquée puis M2 à ouverture inconnue (démarrage) → pas d'entrée, expliqué |
+| 14:30 | M1 rouge + M2 rouge → **SELL 0,01 envoyé** `v1-EURUSD-29945670`, tick 1,08649, TP 1,08549 ; exécuté à 1,08649 (ticket 11782571591). Sur le compte : **sl 0, tp 1,08549**, commentaire = identifiant, magic AEGIS. Garde du stop : exemption écrite (journal + audit `v1_stop_guard_exempt`), **aucune commande, aucun incident** |
+| 14:31–14:39 | 7 signaux en attente du délai (« nouvelle entrée possible à 14:40 »), 2 sans signal (sens opposés) |
+| 14:40 | **2e SELL** `…680` à 1,0863 (TP 1,0853), exécuté au même prix — exactement 10 min après |
+| 14:40:44 | **arrêt d'urgence** engagé : 2 positions **conservées** avec leur TP (politique « keep »), aucune commande |
+| 14:50 | SELL **bloqué** : « arrêt d'urgence engagé : essai V1 phase 5 » ; arrêt levé à 14:50:31 (le moteur repasse en MONITOR, comme prévu par 4.1), DEMO AUTO réactivé |
+| ≈14:50 | 1re position **fermée au TP par le broker** : deal `[tp 1.08549]`, **+1,00 USD**, reconnue « fermée au take-profit » |
+| 14:51 | **3e SELL** `…691`, tick 1,08533, rempli 1,08536 (3 points d'écart < 20), TP 1,08433 |
+| ≈14:52–15:00 | 2e position fermée au TP : **+1,00 USD** |
+| 14:51:21 | « Arrêter la stratégie » (V1 → BACKTEST) ; à 15:01, signal SELL : « entrerait … **aucun ordre envoyé** » |
+| 15:01 | moteur remis en MONITOR (autorisation révoquée), moteur arrêté |
+
+Bilan : 3 ordres envoyés, 3 exécutés, 0 rejeté, 0 doublon, 2 fermés au TP (+2,00 USD), 1 encore
+ouvert (ticket 11783389687, SELL 0,01 à 1,08536, TP 1,08433, **sans stop**, +0,32 USD à l'arrêt)
+— il reste sur le compte démo jusqu'à son TP ou une fermeture manuelle. Solde 1 002,00 USD.
+**Non observés en réel** (couverts par les tests simulateur) : rejet du broker, réponse perdue,
+plafond de 5 positions, coupure pendant un envoi, perte du jour atteinte.
 
 ## AEGIS V1 — phase 4 : backtest V1 sur ticks archivés (2026-12-08)
 

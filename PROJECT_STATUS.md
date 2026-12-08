@@ -1,37 +1,27 @@
 # AEGIS — État du projet et rapport de livraison
 
-## AEGIS V1 — PHASE 5 CODÉE ET TESTÉE AU SIMULATEUR (2026-12-08) ; ESSAI RÉEL DÉMO EN ATTENTE
+## AEGIS V1 — PHASE 5 FAITE (2026-12-08) : exécution DÉMO vérifiée en réel ; PROCHAINE : PHASE 6
 
 ### État
 
-- Phases 1 à 4 faites (audit, collecte, stratégie en observation, backtest) — voir plus bas et
-  TEST_REPORT.md.
-- **Phase 5 (exécution DÉMO)** : code fait, tests automatisés réussis (simulateur), décision D54.
-  Ordre V1 sans stop (`submit_v1_entry`), protocole et **connecteur 1.34** (sans stop : `v1-` et
-  compte DÉMO seulement ; compilé 0 erreur et copié dans le dossier MT5), exemption tracée de la
-  garde du stop, ordres en vol comptés, horloge de nouvelle entrée restaurée après un rejet.
-- **Nouveau compte démo** (créé par l'utilisateur le 2026-12-08 à 15:12, heure du terminal) :
-  MetaQuotes-Demo, **démo, hedging, trading autorisé** (journal MT5). Solde et levier pas encore
-  lus par le moteur : le connecteur n'est plus attaché.
+- Phases 1 à 5 faites. Phase 5 : ordres V1 sans stop sur compte DÉMO (D54), connecteur 1.34,
+  451 tests réussis.
+- **Essai réel DÉMO** (compte 116844509, MetaQuotes-Demo, 1 000 USD, 1:100, hedging), 14:29–15:02
+  UTC : 3 SELL envoyés et exécutés (TP 100 points, sl 0), délai de 10 min respecté, arrêt
+  d'urgence (bloque, conserve), 2 fermetures au TP (+1,00 chacune), « arrêter la stratégie »
+  (plus d'envoi), garde du stop sans effet sur les positions V1. Détail : TEST_REPORT.md.
+- **Une position V1 reste ouverte sur le compte démo** : ticket 11783389687, SELL 0,01 à
+  1,08536, TP 1,08433, sans stop. Le broker la fermera à son TP ; AEGIS ne la ferme pas.
+- État laissé : V1 en mode BACKTEST, moteur arrêté (dernier mode MONITOR, autorisation DÉMO
+  révoquée), MT5 ouvert avec l'EA 1.34.
 
-### BLOQUÉ PAR UNE ACTION DE L'UTILISATEUR (avant l'essai réel)
+### Phase 6 (interface et finalisation) — à faire quand l'utilisateur la demande
 
-L'ouverture du nouveau compte a changé le profil MT5 : l'EA a été retiré du graphique et le
-trading algorithmique coupé (journal MT5, 15:11). À faire dans MT5 : glisser
-`Expert Advisors > AEGIS > AegisConnector` (1.34) sur le graphique EURUSD, onglet Paramètres →
-Charger → `AEGIS-demo-mac.set`, cocher « Autoriser le trading algorithmique », OK, puis allumer le
-bouton « Algo Trading ».
-
-### Essai réel DÉMO (prochaine étape, jamais un compte réel)
-
-1. `./target/debug/aegisd --config config/aegis-demo-mac.toml run` ; vérifier dans `summary` :
-   `account.trade_mode` = `demo`, solde ≥ 1 000, `margin_mode` = `hedging`, connecteur 1.34.
-2. `set_mode demo_auto` puis `v1_set_settings` avec `"mode":"demo"` (paramètres par défaut :
-   EURUSD, 10 s, 10 min, 5 positions, 0,01 lot, TP 100 points).
-3. Observer : ordres envoyés / exécutés (vue `v1` → `orders`), positions sans SL avec TP dans
-   MT5, plafond de 5, attente de 10 min, arrêt d'urgence (bloque, conserve), TP atteint.
-4. Repasser V1 en `backtest` et le moteur en `monitor` à la fin ; les positions restent ouvertes
-   jusqu'à leur TP (ou fermeture manuelle par l'utilisateur).
+Sections Tableau de bord, Stratégie, Positions, Historique, Paramètres, Centre de contrôle
+(Connecter MT5, Démarrer la collecte, Lancer le backtest, Démarrer le mode démo, Arrêter la
+stratégie, Arrêt d'urgence) branchées sur la vue `v1` et les commandes existantes
+(`v1_set_settings`, `v1_backtest`, `collect_history`, `set_mode`, `kill`) ; ne montrer comme fait
+que ce qui fonctionne.
 
 ### Rappels pratiques
 
