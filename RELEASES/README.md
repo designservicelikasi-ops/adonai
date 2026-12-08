@@ -6,6 +6,11 @@ pré-version GitHub `v4.1.0` (https://github.com/designservicelikasi-ops/adonai/
 il n'a pas été recopié pour la 4.1.0. Nouveautés : `CHANGELOG.md` § 4.1.0, preuves :
 `docs/SPRINT1_REPORT.md`.
 
+**AEGIS V1, Windows x64 (2026-12-08)** : `v1-windows/AEGIS-V1-windows-x64.zip`, dossier
+portable compilé sur le Mac (branche `aegis-v1`, commit 07a1c0e) : `AEGIS.exe`, `aegisd.exe`,
+`WebView2Loader.dll`, connecteur 1.34, `LISEZMOI.txt`. Moteur testé sous Wine ; interface jamais
+ouverte sur un vrai Windows. Pas d'installateur (voir `TEST_REPORT.md`).
+
 ## 4.0.0
 
 Ce dossier ne contient **que des fichiers réellement produits et vérifiés**. Les mêmes

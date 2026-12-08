@@ -42,6 +42,14 @@ npx tauri dev                   # développement (interface rechargée à chaud)
 Sorties : `desktop/src-tauri/target/release/bundle/` — `nsis/*.exe` et `msi/*.msi` sous
 Windows ; `deb/`, `rpm/`, `appimage/` sous Linux ; `macos/AEGIS.app` sous macOS.
 
+### Windows depuis un Mac (dossier portable, sans installateur)
+
+`scripts/build-windows-from-mac.sh` compile `aegisd.exe` et `AEGIS.exe` pour
+`x86_64-pc-windows-gnu` avec zig (`pip install --user ziglang`, `cargo install cargo-zigbuild`,
+`rustup target add x86_64-pc-windows-gnu`) ; les ressources Windows (icône, manifeste) passent
+par `zig rc`. Résultat : un dossier portable (`AEGIS.exe`, `aegisd.exe`,
+`WebView2Loader.dll`). Les installateurs NSIS / MSI restent produits par la CI sur Windows.
+
 ## Pipeline reproductible (GitHub Actions)
 
 `.github/workflows/build.yml`, runners **natifs** (pas de compilation croisée) :

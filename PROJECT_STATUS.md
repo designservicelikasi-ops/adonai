@@ -1,5 +1,14 @@
 # AEGIS — État du projet et rapport de livraison
 
+## AEGIS V1 — version Windows x64 (2026-12-08, soir)
+
+Dossier portable `RELEASES/v1-windows/AEGIS-V1-windows-x64.zip` (copie dans
+`~/Downloads`) : `AEGIS.exe`, `aegisd.exe`, `WebView2Loader.dll`, connecteur MT5 1.34
+(`.mq5` + `.ex5`), `LISEZMOI.txt`. Compilé sur le Mac par `scripts/build-windows-from-mac.sh`.
+Moteur testé sous Wine ; interface jamais ouverte sur un vrai Windows (NON VÉRIFIÉ). Pour des
+installateurs `.exe`/`.msi` testés par la CI : pousser `aegis-v1` puis
+`gh workflow run build.yml --ref aegis-v1` (demande de l'utilisateur nécessaire).
+
 ## AEGIS V1 — PHASE 6 FAITE (2026-12-08) : interface V1 vérifiée dans la fenêtre native
 
 ### État

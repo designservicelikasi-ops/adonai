@@ -1,5 +1,11 @@
 # Historique des versions
 
+## AEGIS V1 — version Windows x64 portable — 2026-12-08
+
+- `scripts/build-windows-from-mac.sh` : compilation croisée Windows (zig, cible
+  `windows-gnu`) depuis le Mac ; dossier portable `AEGIS-V1-windows-x64` (moteur testé sous
+  Wine, interface non ouverte sur Windows).
+
 ## AEGIS V1 — phase 6 (en cours, non publiée) — 2026-12-08 : interface V1
 
 - **AEGIS Desktop : section « AEGIS V1 »**, première et ouverte au démarrage (les sections

@@ -3,6 +3,19 @@
 Cette liste est volontairement complète. Rien ici n'est caché ailleurs. Les limites propres à
 AEGIS 3.0 viennent d'abord ; celles de 0.3 qui restent valables suivent.
 
+## AEGIS V1 — version Windows x64 portable : limites
+
+1. **Pas d'installateur** : dossier portable (zip), sans `.exe` NSIS ni `.msi`, ni raccourci du
+   menu Démarrer. Les installateurs sont fabriqués par la CI sur un runner Windows, qui n'a pas
+   tourné sur `aegis-v1` (branche non poussée).
+2. **Non signé** : Windows SmartScreen avertit au premier lancement.
+3. **Jamais ouvert sur un vrai Windows** : seul le moteur a tourné (sous Wine) ; l'interface
+   n'a pas été lancée (Wine n'a pas WebView2).
+4. **Chaîne GNU au lieu de MSVC** : compilé par zig (cible `windows-gnu`), différente de celle
+   des installateurs officiels (`windows-msvc`) ; `WebView2Loader.dll` doit rester à côté de
+   `AEGIS.exe`.
+5. Le numéro de version affiché reste **4.1.0**.
+
 ## AEGIS V1 — phase 6 (interface V1) : limites
 
 1. **« Connecter MT5 » ne démarre pas MT5 et n'attache pas l'EA** : AEGIS ne pilote pas le

@@ -6,6 +6,24 @@ Seuls les résultats **observés** figurent ici ; ce qui n'a pas pu être exécu
 **NON VÉRIFIÉ** avec la raison. Historique : 223 tests (0.2.0), 306 (0.3.0), 348 (3.0.0),
 349 (3.0.1), 358 (3.0.2), 382 (4.0.0), 397 (4.1.0), 414 (V1 phase 2), 437 (V1 phase 3), 446 (V1 phase 4), 451 (V1 phase 5), **452** (V1 phase 6).
 
+## AEGIS V1 — version Windows x64 portable (2026-12-08, soir)
+
+Compilation croisée sur le Mac (`scripts/build-windows-from-mac.sh` : Rust → cible
+`x86_64-pc-windows-gnu`, éditeur de liens zig 0.17.1, ressources avec `zig rc`). La poussée
+de `aegis-v1` vers GitHub (pour que la CI Windows fabrique les installateurs) a été refusée par
+le garde-fou de permissions : aucun installateur `.exe` NSIS / `.msi` n'a été produit.
+Livrable : `RELEASES/v1-windows/AEGIS-V1-windows-x64.zip` (non versionné), SHA-256
+`84835b61981a20f7cc77ac5c1250a80268c6f529d6b923e229c1714c2e1ff354`.
+
+| Vérification | Résultat | Statut |
+|---|---|---|
+| `aegisd.exe` sous Wine 64 bits (préfixe neuf, celui de MT5 non touché), test de fumée de la CI : `run --simulator` | `/health` → `{"status":"ok","version":"4.1.0","mode":"monitor"}` ; `pairing` affiche adresse et empreinte TLS | **TESTÉ ET FONCTIONNEL** (sous Wine) |
+| Partie V1 du moteur Windows | vue `v1` : mode BACKTEST, réglages par défaut (5 positions, TP 100 points, fenêtre 10 s) ; `v1_stop` → « V1 déjà arrêtée (mode BACKTEST, moteur en MONITOR) » | **TESTÉ ET FONCTIONNEL** (sous Wine) |
+| `AEGIS.exe` analysé (pefile) | PE x64, sous-système graphique, icône + version + manifeste Common-Controls 6 ; DLL importées : DLL système Windows et `WebView2Loader.dll` (fournie dans le dossier) | vérifié par analyse |
+| Script `build-windows-from-mac.sh` | exécuté de bout en bout (sortie dans un dossier temporaire), code 0 | **TESTÉ ET FONCTIONNEL** |
+| Archive | décompressée puis `shasum -c` : 8 fichiers OK | **TESTÉ ET FONCTIONNEL** |
+| Ouverture de `AEGIS.exe` sur un vrai Windows, moteur local démarré par l'app, liaison MT5 Windows | pas de PC Windows ni de WebView2 disponibles | **NON VÉRIFIÉ** |
+
 ## AEGIS V1 — phase 6 : interface V1 (2026-12-08)
 
 ### Tests automatisés et construction
