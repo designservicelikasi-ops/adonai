@@ -12,10 +12,13 @@
 //| Protocol 1.5 (connector 1.33, AEGIS V1): history requests carry a |
 //| request id (rid), echoed in the ticks and closed by               |
 //| tick_range_end (count, error); M2 bars are served.                |
+//| Connector 1.34 (AEGIS V1 phase 5): an entry whose client id starts|
+//| with "v1-" may carry no stop-loss (TP mandatory), DEMO account    |
+//| only; every other entry still needs SL and TP.                    |
 //| Compiled by the CI (MetaEditor); validate on a DEMO account first.|
 //+------------------------------------------------------------------+
 #property copyright "AEGIS"
-#property version   "1.33"
+#property version   "1.34"
 #property strict
 #property description "AEGIS connector: authenticated bridge to the AEGIS risk engine."
 
@@ -121,7 +124,7 @@ int OnInit()
      }
    UpdateServerOffset();
    EventSetMillisecondTimer(MathMax(50, InpTimerMs));
-   Print("AEGIS connector 1.33 started; engine ", InpHost, ":", InpPort, "; account type: ", TradeModeName());
+   Print("AEGIS connector 1.34 started; engine ", InpHost, ":", InpPort, "; account type: ", TradeModeName());
    return INIT_SUCCEEDED;
   }
 
@@ -252,7 +255,7 @@ bool Connect()
    string hello = JStr("t", "hello") + "," + JStr("nonce", nonce) + "," + JStr("terminal", "mt5") + "," +
                   JInt("login", AccountInfoInteger(ACCOUNT_LOGIN)) + "," + JStr("server", AccountInfoString(ACCOUNT_SERVER)) + "," +
                   JStr("trade_mode", TradeModeName()) + "," +
-                  JStr("build", "AegisConnector 1.33 / MT5 build " + IntegerToString(TerminalInfoInteger(TERMINAL_BUILD)));
+                  JStr("build", "AegisConnector 1.34 / MT5 build " + IntegerToString(TerminalInfoInteger(TERMINAL_BUILD)));
    if(!SendRaw(AegisSealFrame(g_psk, "hello-" + nonce, NowMs(), 0, "", hello)))
       return false;
 
@@ -675,7 +678,24 @@ void HandleOrder(const string json)
          SendResult(cid, false, AEGIS_RETCODE_REFUSED, existing, 0, 0, "already present on the account");
          return;
         }
-      if(sl <= 0 || tp <= 0)
+      //--- 1.34, AEGIS V1: a V1 entry (client id "v1-...") carries a TP and, by design of
+      //--- that strategy, NO stop-loss. Allowed on a DEMO account only; every other entry
+      //--- must carry both SL and TP.
+      bool v1_entry = (StringFind(cid, "v1-") == 0);
+      if(v1_entry && sl <= 0)
+        {
+         if(AccountInfoInteger(ACCOUNT_TRADE_MODE) != ACCOUNT_TRADE_MODE_DEMO)
+           {
+            SendResult(cid, false, AEGIS_RETCODE_REFUSED, 0, 0, 0, "V1 entry without stop-loss: DEMO account only");
+            return;
+           }
+         if(tp <= 0)
+           {
+            SendResult(cid, false, AEGIS_RETCODE_REFUSED, 0, 0, 0, "a V1 entry must carry a TP");
+            return;
+           }
+        }
+      else if(sl <= 0 || tp <= 0)
         {
          SendResult(cid, false, AEGIS_RETCODE_REFUSED, 0, 0, 0, "an entry must carry SL and TP");
          return;

@@ -141,6 +141,15 @@ le moteur et AEGIS Desktop sont les versions macOS. Constaté le 2026-12-03 (MT5
   résultat est dans `MQL5/Experts/AEGIS/AegisConnector.log` (UTF-16).
 - Une compilation en ligne de commande **ne recharge pas** l'EA déjà attaché : le retirer
   du graphique puis le remettre.
+- **Connecteur 1.34 (AEGIS V1, phase 5)** : accepte une entrée sans stop-loss **seulement** si
+  son identifiant commence par `v1-` **et** que le compte est un compte DÉMO ; toute autre
+  entrée exige toujours SL et TP. Compilé le 2026-12-08 par MetaEditor sous Wine : 0 erreur,
+  0 avertissement.
+- **Changer de compte (ouvrir un nouveau compte démo) change le profil** : MT5 retire l'EA du
+  graphique et coupe le trading algorithmique (« automated trading is disabled because profile
+  has been changed », constaté le 2026-12-08). Remettre l'EA sur le graphique EURUSD, charger
+  `AEGIS-demo-mac.set` (onglet Paramètres → Charger), cocher « Autoriser le trading
+  algorithmique » et rallumer le bouton « Algo Trading ».
 - **Self-test sans clic** : copier `AegisSelfTest.ex5` dans `MQL5/Scripts/AEGIS/`, écrire un
   fichier `aegis-selftest.ini` (`[StartUp]`, `Script=AEGIS\AegisSelfTest`,
   `ShutdownTerminal=1`) et lancer `wine terminal64.exe /portable /config:aegis-selftest.ini` :

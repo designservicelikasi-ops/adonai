@@ -106,15 +106,17 @@ async fn v1_observes_live_ticks_explains_each_minute_and_sends_no_order() {
     let back: Command = serde_json::from_str(r#"{"type":"v1_set_settings","args":{"symbol":"EURUSD.sim","window_s":5}}"#).unwrap();
     assert!(matches!(back, Command::V1SetSettings(ref x) if x.window_s == 5 && x.max_positions == 5));
 
-    // Settings: an invalid value is refused, DEMO is refused (not implemented), a valid change
-    // is saved to the file.
+    // Settings: an invalid value is refused; DÉMO is accepted on the simulator but nothing is
+    // sent while the engine is in MONITOR (it says why); a valid change is saved to the file.
     let e = h.command(Command::V1SetSettings(V1Settings { window_s: 7, ..saved.clone() })).await.unwrap_err();
     assert!(e.contains("5 ou 10"), "{e}");
-    let e = h.command(Command::V1SetSettings(V1Settings { mode: V1Mode::Demo, ..saved.clone() })).await.unwrap_err();
-    assert!(e.contains("phase 5"), "{e}");
+    let r = h.command(Command::V1SetSettings(V1Settings { mode: V1Mode::Demo, ..saved.clone() })).await.unwrap();
+    assert!(r.contains("aucun ordre ne partira") && r.contains("MONITOR"), "{r}");
+    let v = wait_for(&h, "entry not sent in MONITOR", |v| v.v1.decisions.iter().any(|d| d.action.contains("NON envoyée"))).await;
+    assert!(v.positions.is_empty() && v.orders.is_empty());
     let e = h.command(Command::V1SetSettings(V1Settings { mode: V1Mode::Real, ..saved.clone() })).await.unwrap_err();
     assert!(e.contains("RÉEL verrouillé"), "{e}");
-    let changed = V1Settings { window_s: 10, tp_points: 150.0, ..saved.clone() };
+    let changed = V1Settings { window_s: 10, tp_points: 150.0, ..saved.clone() }; // back to BACKTEST
     h.command(Command::V1SetSettings(changed.clone())).await.unwrap();
     assert_eq!(V1Settings::load(&dir).unwrap(), Some(changed.clone()));
     let v = wait_for(&h, "window of 10 s used", |v| v.v1.decisions.first().is_some_and(|x| x.evaluation.as_ref().unwrap().expiry_ts - x.evaluation.as_ref().unwrap().m1_open_ts == 10_000)).await;

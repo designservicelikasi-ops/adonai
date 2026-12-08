@@ -1,10 +1,43 @@
-# Rapport de tests — AEGIS 4.1.0 + AEGIS V1 (phases 2 à 4)
+# Rapport de tests — AEGIS 4.1.0 + AEGIS V1 (phases 2 à 5)
 
 Date : 2026-12-07 (4.1.0) ; 2026-12-06 (4.0.0) ; 3.0.x : 2026-12-02 et 2026-12-03 (sections A à F ci-dessous).
 Machine de développement : macOS 27 (Darwin 27.2), Apple Silicon (arm64), Rust 1.100, Node 22.
 Seuls les résultats **observés** figurent ici ; ce qui n'a pas pu être exécuté est marqué
 **NON VÉRIFIÉ** avec la raison. Historique : 223 tests (0.2.0), 306 (0.3.0), 348 (3.0.0),
-349 (3.0.1), 358 (3.0.2), 382 (4.0.0), 397 (4.1.0), 414 (V1 phase 2), 437 (V1 phase 3), **446** (V1 phase 4).
+349 (3.0.1), 358 (3.0.2), 382 (4.0.0), 397 (4.1.0), 414 (V1 phase 2), 437 (V1 phase 3), 446 (V1 phase 4), **451** (V1 phase 5).
+
+## AEGIS V1 — phase 5 : exécution DÉMO (2026-12-08)
+
+### Tests automatisés
+
+`./scripts/test.sh` : **451 réussis, 0 échoué** (446 avant, 5 ajoutés ; 1 test e2e de la
+phase 3 mis à jour : le mode DÉMO n'est plus refusé « phase 5 »). `cargo clippy` : aucun
+avertissement dans le code ajouté ou modifié. Les 3 tests e2e DÉMO ont réussi 3 fois de suite.
+
+| Où | Ce qui est vérifié |
+|---|---|
+| `aegis-execution/tests/execution.rs` (2) | ordre V1 : TP, **sl = 0**, identifiant = commentaire, enregistré « authorized » avant l'envoi, compté non réglé ; **même minute = refusé** (clé unique) ; confirmation du broker → exécuté ; entrée sans stop **refusée** si l'identifiant n'est pas `v1-`, sans TP ou TP du mauvais côté (rien enregistré) ; protocole : `open` sans `sl` valide seulement pour `v1-` |
+| `aegis-core/tests/v1_demo.rs` (3, moteur réel + protocole TCP + simulateur) | DÉMO refusé sans compte connecté ; en DEMO AUTO : 3 positions BUY sans SL avec TP, 0,01 lot, une par minute distincte, **≥ 2 min d'écart** (délai réglé à 2), puis entrée **bloquée par le maximum de 3** ; un identifiant par ordre ; après 7 s (délai de grâce 5 s) **aucun stop réinstallé, aucune clôture, aucune commande**, exemption écrite dans le journal et l'audit (`v1_stop_guard_exempt`) ; **arrêt d'urgence** : entrées bloquées « arrêt d'urgence engagé », 3 positions conservées ; **TP** de 60 points : ≥ 2 positions fermées au TP avec gain, nouvelles entrées ensuite, ≤ 5 positions, aucune commande d'AEGIS ; **rejet broker** (10019) : signalé, horloge de nouvelle entrée inchangée ; **réponse perdue** : l'ordre compte comme position jusqu'à ce que le compte le montre (réconciliation), **un seul** ordre au maximum de 1 pendant 3 minutes ; **redémarrage** : mode DÉMO relu, aucune minute réévaluée, moteur en MONITOR → « NON envoyée … MONITOR », base : un ordre par minute (rejeté + exécuté) |
+| `aegis-core/tests/v1.rs` (mis à jour) | DÉMO accepté sur le simulateur mais rien n'est envoyé en MONITOR (réponse et décisions le disent) |
+
+### Connecteur MQL5 1.34
+
+Compilé le 2026-12-08 par MetaEditor (MT5 build 6380) sous Wine sur le Mac : **0 erreur,
+0 avertissement**, copié dans `MQL5/Experts/AEGIS/`. Pas encore chargé dans le terminal
+(voir ci-dessous) : son comportement réel (refus d'une entrée sans stop hors compte démo,
+acceptation `v1-` en démo) est **NON VÉRIFIÉ** dans MT5.
+
+### Compte démo de l'essai
+
+Nouveau compte créé par l'utilisateur (journal MT5, 15:12 heure du terminal) : MetaQuotes-Demo,
+**démo, mode hedging, trading autorisé**. L'ouverture du compte a changé le profil MT5 : l'EA a été
+retiré du graphique et le trading algorithmique coupé (« automated trading is disabled because
+profile has been changed »). Le moteur n'a donc pas encore lu ce compte (solde, levier).
+
+### Essai réel DÉMO : **BLOQUÉ PAR UNE DÉPENDANCE EXTERNE**
+
+L'EA doit être remis sur le graphique par l'utilisateur (MT5 sous Wine n'est pas pilotable par
+le contrôle d'écran du Mac). Aucun ordre réel n'a été envoyé dans cette phase.
 
 ## AEGIS V1 — phase 4 : backtest V1 sur ticks archivés (2026-12-08)
 

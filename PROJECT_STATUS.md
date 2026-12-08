@@ -1,55 +1,53 @@
 # AEGIS — État du projet et rapport de livraison
 
-## AEGIS V1 — PHASE 4 FAITE (2026-12-08) ; PROCHAINE SÉANCE : PHASE 5 (exécution DÉMO)
+## AEGIS V1 — PHASE 5 CODÉE ET TESTÉE AU SIMULATEUR (2026-12-08) ; ESSAI RÉEL DÉMO EN ATTENTE
 
-### État après la phase 4
+### État
 
-- Phase 3 : stratégie V1 dans le moteur, en observation (`crates/aegis-v1`, `aegis-core/src/v1.rs`).
-- Phase 4 : backtest V1 (`aegis-v1/src/backtest.rs`, commande `v1_backtest`, rapport dans la vue
-  `v1` et `data-demo-mac/v1-backtest-last.json`). Backtest réel sur l'archive EURUSD : segment
-  continu de ≈ 39 h, 19 entrées, 14 TP, 5 encore ouvertes, réalisé +13,99, ouvertes −5,51,
-  pire perte latente −23,76 (0,01 lot) ; 1 368 entrées bloquées par le maximum de 5 positions.
-  Détails : TEST_REPORT.md, D53.
-- Archive : les ticks renvoyés par MT5 après une reconnexion ne sont plus réécrits (`write_new`).
-- `./scripts/test.sh` : **446 réussis, 0 échec**. Branche locale `aegis-v1`, non poussée.
+- Phases 1 à 4 faites (audit, collecte, stratégie en observation, backtest) — voir plus bas et
+  TEST_REPORT.md.
+- **Phase 5 (exécution DÉMO)** : code fait, tests automatisés réussis (simulateur), décision D54.
+  Ordre V1 sans stop (`submit_v1_entry`), protocole et **connecteur 1.34** (sans stop : `v1-` et
+  compte DÉMO seulement ; compilé 0 erreur et copié dans le dossier MT5), exemption tracée de la
+  garde du stop, ordres en vol comptés, horloge de nouvelle entrée restaurée après un rejet.
+- **Nouveau compte démo** (créé par l'utilisateur le 2026-12-08 à 15:12, heure du terminal) :
+  MetaQuotes-Demo, **démo, hedging, trading autorisé** (journal MT5). Solde et levier pas encore
+  lus par le moteur : le connecteur n'est plus attaché.
 
-### Point bloquant à régler par l'utilisateur AVANT l'essai réel de la phase 5
+### BLOQUÉ PAR UNE ACTION DE L'UTILISATEUR (avant l'essai réel)
 
-Le compte démo MetaQuotes-Demo n'a que **50 USD** (levier 1:100) : 5 × 0,01 lot EURUSD demandent
-≈ 54 USD de marge et le backtest a vu une perte latente de ≈ 24 USD. Il faut un compte **démo**
-d'au moins 1 000 USD (nouveau compte démo dans MT5 : c'est l'utilisateur qui le crée et s'y
-connecte ; AEGIS ne saisit jamais de mot de passe).
+L'ouverture du nouveau compte a changé le profil MT5 : l'EA a été retiré du graphique et le
+trading algorithmique coupé (journal MT5, 15:11). À faire dans MT5 : glisser
+`Expert Advisors > AEGIS > AegisConnector` (1.34) sur le graphique EURUSD, onglet Paramètres →
+Charger → `AEGIS-demo-mac.set`, cocher « Autoriser le trading algorithmique », OK, puis allumer le
+bouton « Algo Trading ».
 
-### Démarrage de la phase 5
+### Essai réel DÉMO (prochaine étape, jamais un compte réel)
 
-1. `git checkout aegis-v1` ; `./scripts/test.sh` → **446 réussis**.
-2. Relire `docs/AUDIT_V1.md` (écart 3) et la directive (§ exécution démo, arrêt d'urgence).
-
-### Périmètre de la phase 5
-
-- `aegis-execution` : `submit_v1_entry` — ordre au marché, volume fixe, **TP seul, sl = 0**,
-  commentaire = `cid` `v1-<symbole>-<minute>`, enregistré en base **avant** l'envoi (comme
-  `submit_entry`), sans autorisation du moteur de risque (la V1 a ses propres protections).
-- Garde « stop manquant » (`aegis-core/src/guardian.rs` `guard_positions`,
-  `aegis-risk/src/protection.rs`) : **exemption explicite et journalisée** pour les seules
-  positions `v1-` ; tout le reste inchangé.
-- Coureur V1 : en mode DÉMO (refusé si le compte n'est pas `demo`), `Enter` → envoi ; ordres en
-  vol comptés (`Facts.in_flight`) ; `last_entry_ts` enregistré à l'envoi ; reprise après
-  redémarrage (ordres au sort inconnu réconciliés par les instantanés).
-- Arrêt d'urgence et « Arrêter la stratégie » : ce qu'ils font des positions V1 ouvertes
-  (lire `engage_kill` / `apply_kill_plan` avant de décider ; ne rien supprimer).
-- Tests e2e simulateur (ordre accepté, rejeté, TP atteint, 5 positions, reconnexion sans doublon,
-  arrêt d'urgence) puis **essai réel DÉMO** (jamais réel).
+1. `./target/debug/aegisd --config config/aegis-demo-mac.toml run` ; vérifier dans `summary` :
+   `account.trade_mode` = `demo`, solde ≥ 1 000, `margin_mode` = `hedging`, connecteur 1.34.
+2. `set_mode demo_auto` puis `v1_set_settings` avec `"mode":"demo"` (paramètres par défaut :
+   EURUSD, 10 s, 10 min, 5 positions, 0,01 lot, TP 100 points).
+3. Observer : ordres envoyés / exécutés (vue `v1` → `orders`), positions sans SL avec TP dans
+   MT5, plafond de 5, attente de 10 min, arrêt d'urgence (bloque, conserve), TP atteint.
+4. Repasser V1 en `backtest` et le moteur en `monitor` à la fin ; les positions restent ouvertes
+   jusqu'à leur TP (ou fermeture manuelle par l'utilisateur).
 
 ### Rappels pratiques
 
 - Moteur d'essai : `./target/debug/aegisd --config config/aegis-demo-mac.toml run` ; arrêt
   `pkill -INT -x aegisd` (pas `-f`) ; pas d'option `--version`. MT5 sous Wine ne se ferme pas par
-  AppleScript : le laisser ouvert.
-- La reproduction réelle de la course « collecte / renvoi MT5 » demande un arrêt du moteur
-  assez long (plus de 2 000 ticks à renvoyer, ≈ 10 min).
+  AppleScript et n'est pas pilotable par le contrôle d'écran : le laisser ouvert.
+- Compilation du connecteur : voir `docs/MT5_GUIDE.md` (Wine, MetaEditor en ligne de commande).
 - Jamais de compte réel. Rapport final en français avec TESTÉ ET FONCTIONNEL / PARTIELLEMENT
   TESTÉ / NON VÉRIFIÉ / BLOQUÉ PAR UNE DÉPENDANCE EXTERNE.
+
+## AEGIS V1 — phase 4 (2026-12-08, historique)
+
+- Backtest V1 (`aegis-v1/src/backtest.rs`, commande `v1_backtest`). Backtest réel sur l'archive
+  EURUSD : segment continu de ≈ 39 h, 19 entrées, 14 TP, 5 encore ouvertes, réalisé +13,99,
+  ouvertes −5,51, pire perte latente −23,76 (0,01 lot) ; 1 368 entrées bloquées par le maximum
+  de 5 positions. Détails : TEST_REPORT.md, D53.
 
 ## AEGIS V1 — directive « première version fonctionnelle » (2026-12-07, soir)
 

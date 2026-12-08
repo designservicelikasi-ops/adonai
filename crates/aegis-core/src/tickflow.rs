@@ -621,7 +621,7 @@ impl Engine {
             return;
         }
         self.tick.totals.accepted += 1;
-        self.v1_on_tick(symbol, &tick, now);
+        self.v1_on_tick(symbol, &tick, now).await;
         let basic = tick.to_tick();
         self.track_excursions(symbol, &basic);
         let closed = self.market.on_tick(symbol, basic, now);

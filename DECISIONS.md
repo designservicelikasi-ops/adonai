@@ -350,3 +350,39 @@ simulés séparément (compte neuf) : porter une position à travers un trou rev
 ce qui s'est passé pendant le trou (défaut constaté au premier passage réel). Moins d'une heure
 de minutes lisibles = « données insuffisantes ».
 
+
+## D54 — Exécution V1 en DÉMO : un chemin d'ordre dédié, sans stop, limité aux comptes démo
+
+La stratégie V1 n'a **pas de stop-loss individuel** (règle de la directive). Le moteur de risque
+d'AEGIS 4.1 dimensionne chaque ordre sur son stop et refuse tout ordre sans stop ; la garde
+« stop manquant » réinstalle un stop ou ferme une position AEGIS sans stop. Plutôt que d'affaiblir
+ces protections pour tout le monde, la V1 a son chemin propre, étroit et tracé :
+
+- `Executor::submit_v1_entry` : ordre au marché, volume fixe, TP, `sl = 0`, **réservé aux
+  identifiants `v1-…`** ; la décision (`strategy_id` `aegis-v1`) puis l'ordre sont enregistrés
+  en base **avant** l'envoi ; l'identifiant vient de la minute évaluée, la clé unique de la
+  base interdit deux ordres pour la même minute, même après un redémarrage.
+- Protocole : une entrée sans stop n'est valide que pour un identifiant `v1-` ; **connecteur
+  1.34** : de plus, **compte DÉMO uniquement** (refus « DEMO account only » sinon).
+- Moteur : un ordre V1 ne part qu'en mode V1 DÉMO **et** moteur en DEMO AUTO (autorisation
+  d'autonomie DÉMO liée au compte) **et** compte démo (ou simulateur) **et** base disponible
+  **et** permission d'ouvrir des positions. Sinon l'entrée est notée « NON envoyée » avec la
+  raison. Le mode RÉEL reste verrouillé.
+- Garde « stop manquant » et gestion des positions (`positions.rs`) : les positions V1 en sont
+  **exemptées**, exemption écrite une fois par position dans le journal et l'audit
+  (`v1_stop_guard_exempt`). Aucune exemption sur un compte réel. Toutes les autres positions
+  AEGIS gardent la garde.
+- Ordres en vol : un ordre envoyé et pas encore visible sur le compte (envoyé, au sort inconnu,
+  exécuté mais pas encore dans l'instantané, 60 s au plus) **compte comme une position** pour le
+  maximum de positions et le volume total. Un ordre rejeté ou non exécuté remet l'horloge de
+  nouvelle entrée à la valeur précédente.
+- Glissement : l'ordre porte le prix du tick déclencheur et un écart maximal
+  (`max_slippage_points`, 20 par défaut) ; au-delà, le connecteur refuse (« price moved »). Le
+  TP est calculé depuis le prix du tick déclencheur.
+- Arrêt d'urgence : bloque toute nouvelle entrée V1 ; les positions ouvertes suivent la
+  politique configurée (`kill_position_policy`, « keep » par défaut = conservées avec leur TP ;
+  « close » les fermerait, comme toute position AEGIS). « Arrêter la stratégie » = repasser la V1
+  en mode BACKTEST : plus aucun envoi, positions conservées. La V1 ne ferme jamais une position.
+- Les objectifs journaliers d'AEGIS 4.1 (`objectives`) ne s'appliquent pas à la V1 : elle a ses
+  propres protections (perte du jour, positions, volume, spread, données, connexion, arrêt
+  d'urgence), qui limitent les dégâts sans rien garantir.

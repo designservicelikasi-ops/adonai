@@ -1,7 +1,27 @@
-# Limites connues (4.1 + AEGIS V1 phases 2 à 4)
+# Limites connues (4.1 + AEGIS V1 phases 2 à 5)
 
 Cette liste est volontairement complète. Rien ici n'est caché ailleurs. Les limites propres à
 AEGIS 3.0 viennent d'abord ; celles de 0.3 qui restent valables suivent.
+
+## AEGIS V1 — phase 5 (exécution DÉMO) : limites
+
+1. **Pas de stop-loss individuel** (règle V1) : la perte d'une position n'est pas bornée par
+   un stop. Les protections globales (perte du jour, 5 positions, volume total, spread, données
+   périmées, connexion, arrêt d'urgence, baisse maximale du compte qui engage l'arrêt d'urgence)
+   bloquent les **nouvelles** entrées ; elles ne ferment rien et ne garantissent rien.
+2. **Compte démo seulement** : refus dans le moteur (mode DEMO AUTO + compte démo), dans les
+   paramètres V1 et dans le connecteur 1.34. Le mode RÉEL reste verrouillé.
+3. **Connecteur 1.34 à recharger** dans MT5 (le compiler ne recharge pas l'EA attaché). Un
+   connecteur 1.33 ou plus ancien refuse toute entrée V1 (« an entry must carry SL and TP »).
+4. **Prix d'entrée** : celui du tick déclencheur ; le remplissage réel peut différer de
+   `max_slippage_points` au plus (sinon refus du connecteur). Le TP est fixé depuis le prix du
+   tick, pas depuis le prix rempli.
+5. **Horloge de nouvelle entrée après un rejet** : remise à la valeur précédente en mémoire ;
+   si le moteur redémarre entre l'envoi et le rejet, l'entrée rejetée retarde la suivante de
+   `reentry_min` au plus (prudent).
+6. **Fermeture au TP** : reconnue par le commentaire du deal de clôture (« tp ») ; un broker
+   qui écrit autre chose fera compter la fermeture sans la marquer « take-profit ».
+7. Les objectifs journaliers d'AEGIS 4.1 ne s'appliquent pas à la V1 (D54).
 
 ## AEGIS V1 — phase 4 (backtest V1) : limites
 
@@ -24,11 +44,9 @@ AEGIS 3.0 viennent d'abord ; celles de 0.3 qui restent valables suivent.
 
 ## AEGIS V1 — phase 3 (stratégie M1/M2 V1) : limites
 
-1. **Aucun ordre n'est envoyé.** La V1 décide et explique (« entrerait BUY … aucun ordre
-   envoyé ») ; le mode DÉMO est refusé par la commande tant que la phase 5 n'est pas faite.
-   Le moteur de risque refuse encore tout ordre sans stop et la garde réinstalle un stop sur
-   les positions sans stop : un chemin d'ordre V1 dédié et une exemption journalisée sont à
-   écrire (phase 5).
+1. **(Levée en phase 5 pour le mode DÉMO.)** En mode BACKTEST, la V1 décide et explique
+   (« entrerait BUY … aucun ordre envoyé ») sans rien envoyer. Le chemin d'ordre V1 dédié et
+   l'exemption journalisée de la garde sont faits (D54).
 2. **Fenêtre lue au premier tick suivant.** La fin de la fenêtre est connue quand le tick
    suivant arrive ; les couleurs sont lues sur le prix à la fin de la fenêtre. Sans tick avant
    la fin de la minute : fenêtre manquée. Décision plus de `stale_ms` (5 s) après la fenêtre :

@@ -60,6 +60,9 @@ pub struct V1Settings {
     /// Two consecutive ticks further apart than this are a data gap: the candles that started
     /// before the gap have an unknown opening and give no signal.
     pub max_tick_gap_s: u32,
+    /// DEMO execution: the order is refused by the connector when the market price at sending
+    /// is further than this from the price of the tick that triggered the decision (points).
+    pub max_slippage_points: f64,
     pub mode: V1Mode,
 }
 
@@ -77,6 +80,7 @@ impl Default for V1Settings {
             max_total_volume: 0.05,
             stale_ms: 5_000,
             max_tick_gap_s: 60,
+            max_slippage_points: 20.0,
             mode: V1Mode::Backtest,
         }
     }
@@ -133,6 +137,9 @@ impl V1Settings {
         }
         if !(5..=600).contains(&self.max_tick_gap_s) {
             e.push("trou de données : 5 à 600 secondes entre deux ticks".into());
+        }
+        if !finite_in(self.max_slippage_points, 0.0, 10_000.0) {
+            e.push("glissement maximal : 0 à 10 000 points".into());
         }
         if self.mode == V1Mode::Real {
             e.push("mode RÉEL verrouillé : il ne s'active que par une confirmation explicite liée au compte (non disponible dans cette version)".into());

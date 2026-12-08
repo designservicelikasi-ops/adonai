@@ -4,6 +4,9 @@ use aegis_types::{
 };
 use serde::{Deserialize, Serialize};
 
+/// Client-id prefix of AEGIS V1 orders (the only entries allowed without a stop-loss).
+pub const V1_CID_PREFIX: &str = "v1-";
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Envelope {
     pub v: u32,
@@ -282,7 +285,14 @@ impl Body {
                 match action {
                     OrderAction::Open => {
                         positive("volume", &[*volume])?;
-                        positive("sl/tp", &[*sl, *tp]).map_err(|_| "an entry must carry SL and TP".to_string())
+                        // AEGIS V1 (M1/M2 strategy): its entries carry a take-profit and, by
+                        // design, NO individual stop-loss. Only V1 client ids (`v1-…`) may
+                        // omit the stop; the connector also requires a DEMO account for them.
+                        if cid.starts_with(V1_CID_PREFIX) {
+                            positive("tp", &[*tp]).map_err(|_| "a V1 entry must carry a TP".to_string())
+                        } else {
+                            positive("sl/tp", &[*sl, *tp]).map_err(|_| "an entry must carry SL and TP".to_string())
+                        }
                     }
                     OrderAction::Close => {
                         positive("volume", &[*volume])?;

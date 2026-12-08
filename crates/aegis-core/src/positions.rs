@@ -45,7 +45,13 @@ impl Engine {
     pub(crate) async fn manage_positions(&mut self, symbol: &str, tf: Timeframe) {
         let magic = self.cfg.execution.magic;
         // Tick-strategy positions are managed tick by tick by the exit intelligence.
-        let mine: Vec<Position> = self.positions.iter().filter(|p| p.symbol == symbol && p.magic == magic && !self.tick_owns(p.ticket)).cloned().collect();
+        // AEGIS V1 positions are never managed (no stop moved, no closing): V1 rule.
+        let mine: Vec<Position> = self
+            .positions
+            .iter()
+            .filter(|p| p.symbol == symbol && p.magic == magic && !self.tick_owns(p.ticket) && !aegis_v1::is_v1(&p.comment))
+            .cloned()
+            .collect();
         if mine.is_empty() {
             return;
         }

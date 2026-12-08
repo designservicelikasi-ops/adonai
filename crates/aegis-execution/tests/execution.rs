@@ -327,3 +327,63 @@ async fn a_snapshot_showing_the_position_settles_the_order_without_waiting_for_t
     let ev = r.exec.reconcile(&[position(930, &cid, ExecConfig::default().magic)], &[], NOW + 200).await.unwrap();
     assert_eq!(ev, vec![ExecEvent::ReconciledFilled { cid, ticket: 930 }]);
 }
+
+/// AEGIS V1 decision row (the caller persists it before the order).
+async fn v1_decision(store: &Store, cid: &str) {
+    store
+        .upsert_strategy(&StrategyRow { strategy_id: "aegis-v1".into(), name: "AEGIS V1".into(), stage: "demo".into(), enabled: true, config: json!({}) })
+        .await
+        .unwrap();
+    store
+        .insert_decision(&DecisionRecord {
+            decision_id: cid.into(), ts_ms: NOW, symbol: "EURUSD".into(), strategy_id: "aegis-v1".into(), side: Side::Buy,
+            mode: "v1_demo".into(), signal: json!({}), outcome: "approved".into(), verdict: None,
+        })
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_v1_entry_carries_a_tp_and_no_stop_and_is_recorded_once() {
+    let mut r = Rig::new().await;
+    let cid = "v1-EURUSD-29000000";
+    v1_decision(&r.store, cid).await;
+    let body = r.exec.submit_v1_entry(cid, "EURUSD", Side::Buy, 0.01, 1.10010, 1.10110, 20.0, 0.00001, NOW).await.unwrap();
+    match &body {
+        Body::Order { cid: c, action, sl, tp, volume, deviation, auth_id, .. } => {
+            assert_eq!((c.as_str(), *action, *sl, *tp, *volume, *deviation), (cid, OrderAction::Open, 0.0, 1.10110, 0.01, 20.0));
+            assert_eq!(auth_id, "v1:v1-EURUSD-29000000");
+        }
+        _ => panic!("not an order"),
+    }
+    let o = r.store.get_order(cid).await.unwrap().unwrap();
+    assert_eq!((o.status.as_str(), o.sl, o.tp), ("authorized", 0.0, 1.10110));
+    assert_eq!(r.exec.unsettled_entries(), vec![(cid.to_string(), 0.01)]);
+    // The same minute can never give a second order (unique client id).
+    assert!(r.exec.submit_v1_entry(cid, "EURUSD", Side::Buy, 0.01, 1.10010, 1.10110, 20.0, 0.00001, NOW).await.is_err());
+    // Broker confirmation settles it like any other order.
+    r.exec.mark_sent(cid).await.unwrap();
+    let ev = r.exec.on_result(cid, true, 10009, 77, 1.10012, 0.01, "done").await.unwrap();
+    assert!(matches!(ev, ExecEvent::Filled { ticket: 77, .. }));
+    assert!(r.exec.unsettled_entries().is_empty());
+}
+
+#[tokio::test]
+async fn an_entry_without_stop_is_refused_unless_it_is_a_v1_order() {
+    let mut r = Rig::new().await;
+    // Not a V1 client id: refused before anything is recorded.
+    assert!(r.exec.submit_v1_entry("A0123", "EURUSD", Side::Buy, 0.01, 1.1, 1.101, 20.0, 0.00001, NOW).await.is_err());
+    // V1, but TP missing or on the wrong side.
+    v1_decision(&r.store, "v1-EURUSD-1").await;
+    assert!(r.exec.submit_v1_entry("v1-EURUSD-1", "EURUSD", Side::Buy, 0.01, 1.1, 0.0, 20.0, 0.00001, NOW).await.is_err());
+    assert!(r.exec.submit_v1_entry("v1-EURUSD-1", "EURUSD", Side::Sell, 0.01, 1.1, 1.101, 20.0, 0.00001, NOW).await.is_err());
+    assert!(r.store.get_order("v1-EURUSD-1").await.unwrap().is_none());
+    // The protocol itself: an entry without stop is only valid for a V1 client id.
+    let order = |cid: &str, sl: f64| Body::Order {
+        cid: cid.into(), auth_id: "x".into(), action: OrderAction::Open, symbol: "EURUSD".into(), side: Side::Buy,
+        kind: OrderKind::Market, volume: 0.01, price: 1.1, sl, tp: 1.101, deviation: 10.0, ticket: 0, expires: NOW, magic: 1,
+    };
+    assert!(order("A1", 0.0).validate().is_err());
+    assert!(order("v1-EURUSD-2", 0.0).validate().is_ok());
+    assert!(order("A1", 1.099).validate().is_ok());
+}

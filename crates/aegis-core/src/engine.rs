@@ -1051,6 +1051,7 @@ impl Engine {
         }
         self.persist_accounting().await;
         self.tick_on_deal(&d);
+        self.v1_on_deal(&d);
         self.journal_on_deal(&d).await;
         self.brain.stale = true;
         self.shadow_trade(d.position_ticket).await;
@@ -1093,6 +1094,7 @@ impl Engine {
 
     pub(crate) async fn on_exec_event(&mut self, ev: ExecEvent) {
         let detail = serde_json::to_value(&ev).unwrap_or_default();
+        self.v1_on_exec_event(&ev).await;
         match &ev {
             ExecEvent::Filled { cid, ticket, price, volume, requested_volume, slippage_points } => {
                 self.objectives_on_exec_ok();

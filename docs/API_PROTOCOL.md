@@ -96,9 +96,16 @@ périodes absentes de l'archive sont demandées).
 en cours et leur couleur, fin de la fenêtre, positions V1 comptées sur le compte, dernières
 décisions expliquées, compteurs, et `execution` : ce que la version fait réellement des
 décisions). Commande : `POST /api/v1/command`
-`{"type":"v1_set_settings","args":{"symbol":"EURUSD","window_s":10,"reentry_min":10,"max_positions":5,"volume":0.01,"tp_points":100,"max_spread_points":30,"max_daily_loss":50,"max_total_volume":0.05,"stale_ms":5000,"max_tick_gap_s":60,"mode":"backtest"}}`
-(champs omis = valeur par défaut ; valeur invalide refusée avec la raison ; `demo` refusé tant
-que l'exécution V1 n'est pas faite ; `real` verrouillé).
+`{"type":"v1_set_settings","args":{"symbol":"EURUSD","window_s":10,"reentry_min":10,"max_positions":5,"volume":0.01,"tp_points":100,"max_spread_points":30,"max_daily_loss":50,"max_total_volume":0.05,"stale_ms":5000,"max_tick_gap_s":60,"max_slippage_points":20,"mode":"backtest"}}`
+(champs omis = valeur par défaut ; valeur invalide refusée avec la raison ; `real` verrouillé).
+`"mode":"demo"` (phase 5) : refusé sans compte connecté ou si le compte n'est pas un compte de
+démonstration ; accepté, les entrées ne partent qu'avec le moteur en DEMO AUTO
+(`{"type":"set_mode","args":{"mode":"demo_auto"}}`), sinon « NON envoyée » avec la raison
+(`execution_block` dans la vue). Ordre au marché, TP, **sans stop-loss**, identifiant et
+commentaire MT5 `v1-<symbole>-<minute>` ; ordres suivis dans `orders` (envoyé, exécuté, rejeté,
+inconnu, non exécuté, fermé + résultat). Revenir à `"mode":"backtest"` arrête les envois (les
+positions restent ouvertes). Protocole : une instruction `order` `open` sans `sl` n'est valide
+que si `cid` commence par `v1-` ; le connecteur 1.34 l'exige en plus d'un compte DÉMO.
 
 Backtest V1 sur les ticks archivés : `POST /api/v1/command`
 `{"type":"v1_backtest","args":{"symbol":"EURUSD","from_ms":1765000000000,"to_ms":0,"commission_per_lot":0,"initial_balance":1000,"rollover_utc_hour":22}}`

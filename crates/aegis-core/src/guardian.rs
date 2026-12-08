@@ -12,7 +12,16 @@ impl Engine {
     /// Run after every broker snapshot.
     pub(crate) async fn guard_positions(&mut self, now: TimestampMs) {
         let magic = self.cfg.execution.magic;
-        let mine: Vec<Position> = self.positions.iter().filter(|p| p.magic == magic).cloned().collect();
+        // AEGIS V1 positions (comment `v1-…`) have NO individual stop-loss by design of that
+        // strategy: the missing-stop guard (restore / close) does not apply to them. This is an
+        // explicit, recorded exemption (once per position), limited to V1 positions; every
+        // other AEGIS position keeps the guard. The V1 global protections stay in force.
+        // On a REAL account there is no exemption (V1 never trades there: mode locked, and
+        // the connector refuses a V1 entry without stop outside a demo account).
+        let real = self.account.as_ref().is_some_and(|a| a.trade_mode == AccountTradeMode::Real);
+        let (v1, mine): (Vec<Position>, Vec<Position>) =
+            self.positions.iter().filter(|p| p.magic == magic).cloned().partition(|p| !real && aegis_v1::is_v1(&p.comment));
+        self.v1_note_unguarded(&v1).await;
         let prices: HashMap<String, (f64, f64)> = mine
             .iter()
             .filter_map(|p| self.market.last_tick(&p.symbol).map(|(t, _)| (p.symbol.clone(), (t.bid, t.ask))))

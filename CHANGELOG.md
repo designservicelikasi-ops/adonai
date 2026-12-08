@@ -1,5 +1,20 @@
 # Historique des versions
 
+## AEGIS V1 — phase 5 (en cours, non publiée) — 2026-12-08 : exécution DÉMO
+
+- **Ordres V1 sur compte DÉMO** : mode V1 `demo` accepté sur un compte démo (ou le
+  simulateur) ; les entrées partent seulement si le moteur est en DEMO AUTO. Ordre au marché,
+  volume fixe, TP, **sans stop-loss individuel**, décision et ordre enregistrés avant l'envoi,
+  identifiant `v1-<symbole>-<minute>` (jamais deux ordres pour une minute). Décision D54.
+- `aegis-execution` : `submit_v1_entry`, `unsettled_entries` ; protocole : entrée sans stop
+  valide pour un identifiant `v1-` seulement.
+- **Connecteur MQL5 1.34** : entrée V1 sans stop acceptée sur compte DÉMO uniquement.
+- Garde « stop manquant » et gestion des positions : exemption tracée des positions V1.
+- Ordres en vol comptés comme positions ; rejet / non-exécution → horloge de nouvelle entrée
+  restaurée ; nouveau paramètre `max_slippage_points` (20).
+- Vue `v1` : `orders` (ordres envoyés et leur sort), `execution_block`, `in_flight`, compteurs
+  `sent`, `not_sent`, `filled`, `rejected`, `closed`, `closed_tp`.
+
 ## AEGIS V1 — phase 4 (en cours, non publiée) — 2026-12-08 : backtest V1 sur ticks archivés
 
 - **Backtest V1** (`aegis-v1/src/backtest.rs`) : même code que le direct, TP seul, 5 positions,

@@ -219,6 +219,86 @@ impl Executor {
         Ok(body)
     }
 
+    /// AEGIS V1 entry (M1/M2 strategy, phase 5): market order, fixed volume, take-profit only,
+    /// NO stop-loss (V1 rule). It does not go through the risk engine's authorization (that
+    /// engine sizes every trade on its stop and refuses a trade without one); the V1 limits
+    /// and global protections are checked by the caller (`aegis_v1::decide` + engine checks).
+    /// The caller records the V1 decision first (`decision_id` = `cid`, strategy `aegis-v1`).
+    /// The order is recorded BEFORE anything is sent, with the client id as idempotency
+    /// barrier: `cid` is derived from the minute evaluated, so the same minute can never give
+    /// two orders, even after a restart (unique constraint on `cid` and `auth_id`).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn submit_v1_entry(
+        &mut self,
+        cid: &str,
+        symbol: &str,
+        side: Side,
+        volume: f64,
+        price: f64,
+        tp: f64,
+        deviation_points: f64,
+        point: f64,
+        now_ms: TimestampMs,
+    ) -> Result<Body, ExecError> {
+        if !cid.starts_with(aegis_protocol::V1_CID_PREFIX) {
+            return Err(ExecError::Refused("an entry without a stop-loss is reserved to V1 orders".into()));
+        }
+        if !(volume > 0.0 && price > 0.0 && tp > 0.0 && point > 0.0 && deviation_points >= 0.0) {
+            return Err(ExecError::Refused("V1 entry: volume, price, TP and point must be positive".into()));
+        }
+        if (tp - price) * side.sign() <= 0.0 {
+            return Err(ExecError::Refused("V1 entry: take-profit on the wrong side of the price".into()));
+        }
+        let body = Body::Order {
+            cid: cid.to_string(),
+            auth_id: format!("v1:{cid}"),
+            action: OrderAction::Open,
+            symbol: symbol.to_string(),
+            side,
+            kind: OrderKind::Market,
+            volume,
+            price,
+            sl: 0.0,
+            tp,
+            deviation: deviation_points,
+            ticket: 0,
+            expires: now_ms + self.cfg.result_timeout_ms,
+            magic: self.cfg.magic,
+        };
+        body.validate().map_err(ExecError::Refused)?;
+        let record = OrderRecord {
+            cid: cid.to_string(),
+            decision_id: cid.to_string(),
+            auth_id: format!("v1:{cid}"),
+            symbol: symbol.to_string(),
+            side,
+            kind: OrderKind::Market,
+            volume,
+            price,
+            sl: 0.0,
+            tp,
+            status: OrderStatus::Authorized.as_str().into(),
+            ticket: None,
+            fill_price: None,
+            fill_volume: None,
+            retcode: None,
+            message: Some("AEGIS V1 : entrée sans stop-loss individuel (règle de la stratégie)".into()),
+            created_ms: now_ms,
+            updated_ms: now_ms,
+        };
+        self.store.insert_order(&record).await?;
+        self.orders.insert(
+            cid.to_string(),
+            InFlight { sent_ms: now_ms, requested_volume: volume, price, kind: OrderKind::Market, side, point, timed_out: false },
+        );
+        Ok(body)
+    }
+
+    /// Entries whose outcome is not settled yet (sent, unknown): client id and volume.
+    pub fn unsettled_entries(&self) -> Vec<(String, f64)> {
+        self.orders.iter().map(|(c, o)| (c.clone(), o.requested_volume)).collect()
+    }
+
     /// Call once the frame has actually been handed to the connector.
     pub async fn mark_sent(&mut self, cid: &str) -> Result<(), ExecError> {
         if self.orders.contains_key(cid) {
